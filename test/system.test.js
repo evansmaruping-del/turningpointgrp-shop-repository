@@ -252,3 +252,10 @@ test('the shop machines are set up once, and one photo may cover one machine onl
   const s = ctx.session(1).id; ctx.trading.close(u, { session_id: s, counted_cents: 0, count_detail: {}, banked_cents: 0, declared: true, readings: cs.map(c => ({ counter_id: c.id, value: 100, photo_id: a })) }); assert.equal(reused(), 13);
   ctx.db.close();
 });
+
+test('the second backup copy holds the database and photos, and a missing drive is reported', async () => {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'tp-copy-')); ctx.cfg.backupCopyDir = d;
+  const f = await ctx.watch.mirror(true), x = new Database(f, { readonly: true }); assert.equal(x.pragma('integrity_check', { simple: true }), 'ok'); x.close();
+  assert.deepEqual(fs.readdirSync(path.join(d, 'uploads')).sort(), fs.readdirSync(ctx.cfg.uploadDir).sort()); assert.equal(await ctx.watch.mirror(), null, 'only once an hour');
+  fs.writeFileSync(path.join(d, 'file'), ''); ctx.cfg.backupCopyDir = path.join(d, 'file', 'gone'); await assert.rejects(ctx.watch.mirror(true)); ctx.cfg.backupCopyDir = null;
+});

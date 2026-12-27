@@ -35,13 +35,24 @@ export function watchModule(ctx) {
     for (const f of old) fs.unlinkSync(path.join(dir, f));
     return name;
   }
+  // Second copy on another drive or synced folder, refreshed every hour: today's database plus new photos and artwork.
+  let copied = 0;
+  async function mirror(force) {
+    const dir = ctx.cfg.backupCopyDir; if (!dir || (!force && Date.now() - copied < 36e5)) return null;
+    const up = path.join(dir, 'uploads'), name = path.join(dir, `tippy-${ctx.today()}.db`); fs.mkdirSync(up, { recursive: true });
+    await db.backup(name + '.tmp'); fs.renameSync(name + '.tmp', name);
+    if (fs.existsSync(ctx.cfg.uploadDir)) for (const f of fs.readdirSync(ctx.cfg.uploadDir)) { const to = path.join(up, f); if (!fs.existsSync(to)) { fs.copyFileSync(path.join(ctx.cfg.uploadDir, f), to + '.tmp'); fs.renameSync(to + '.tmp', to); } }
+    for (const f of fs.readdirSync(dir).filter(f => /^tippy-.*\.db$/.test(f)).sort().slice(0, -Math.max(3, ctx.set('backup_keep')))) fs.unlinkSync(path.join(dir, f));
+    copied = Date.now(); return name;
+  }
   function start() {
     const run = async () => {
       try { check(); } catch (e) { console.error('check failed:', e.message); }
       try { await backup(false); } catch (e) { console.error('backup failed:', e.message); ctx.raise({ type: 'backup_failed', severity: 'high', title: 'Automatic backup failed', detail: e.message, dedupe: `bk:${ctx.today()}` }); }
+      try { await mirror(); } catch (e) { console.error('second copy failed:', e.message); ctx.raise({ type: 'backup_failed', severity: 'high', title: 'The second backup copy failed', detail: `Is the drive connected? ${e.message}`, dedupe: `bk2:${ctx.today()}` }); }
     };
     run(); const a = setInterval(run, 3e5), b = setInterval(() => ctx.flushOutbox().catch(e => console.error('outbox:', e.message)), 15e3);
     return () => { clearInterval(a); clearInterval(b); };
   }
-  return { check, backup, start };
+  return { check, backup, mirror, start };
 }

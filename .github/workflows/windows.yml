@@ -1,0 +1,51 @@
+name: Windows install check
+on: { push: { branches: [main] }, workflow_dispatch: {} }
+permissions: { contents: read }
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    defaults: { run: { shell: powershell } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Automated tests on Windows
+        run: |
+          npm ci
+          npm test
+          if ($LASTEXITCODE) { exit 1 }
+          Remove-Item -Recurse -Force node_modules
+      - name: Install
+        run: ./windows/install.ps1 -Unattended -BackupCopy "$env:RUNNER_TEMP\copy" ; if ($LASTEXITCODE) { exit 1 }
+      - name: It answers on this computer only
+        run: |
+          if (-not (Invoke-RestMethod http://127.0.0.1:3000/api/status).setup) { throw 'not ready for setup' }
+          if ((Get-NetTCPConnection -LocalPort 3000 -State Listen).LocalAddress -ne '127.0.0.1') { throw 'open to the network' }
+      - name: A standard Windows user cannot read the records or the key
+        run: |
+          $pw = 'T!' + [guid]::NewGuid().ToString('N').Substring(0, 20)
+          New-LocalUser staff -Password (ConvertTo-SecureString $pw -AsPlainText -Force) | Out-Null
+          Add-LocalGroupMember -SID S-1-5-32-545 -Member staff -ErrorAction SilentlyContinue
+          $cred = New-Object pscredential staff, (ConvertTo-SecureString $pw -AsPlainText -Force)
+          foreach ($f in 'C:\ProgramData\TippyPrint\data\tippy.db', 'C:\Program Files\TippyPrint\.env') {
+            if (-not (Test-Path $f)) { throw "missing $f" }
+            $p = Start-Process cmd.exe -Credential $cred -WorkingDirectory C:\ -ArgumentList "/c type `"$f`" >nul 2>&1" -Wait -PassThru
+            if ($p.ExitCode -eq 0) { throw "staff can read $f" }
+          }
+          $p = Start-Process cmd.exe -Credential $cred -WorkingDirectory C:\ -ArgumentList '/c type "C:\Program Files\TippyPrint\package.json" >nul' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw 'the check itself does not work' }
+      - name: It restarts after a crash
+        run: |
+          Get-CimInstance Win32_Process | Where-Object { $_.Name -eq 'node.exe' -and $_.CommandLine -like '*TippyPrint*index.js*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
+          Start-Sleep 15; Invoke-RestMethod http://127.0.0.1:3000/api/status
+      - name: An update keeps the records and the second copy exists
+        run: |
+          $b = @{ setup_code = ((Get-Content 'C:\Program Files\TippyPrint\.env') -like 'SETUP_CODE=*')[0].Substring(11); name = 'CI Owner'; username = 'owner'; password = 'Only-For-This-Test-1' } | ConvertTo-Json
+          Invoke-RestMethod http://127.0.0.1:3000/api/setup -Method Post -ContentType 'application/json' -Headers @{ 'x-tippy' = '1' } -Body $b | Out-Null
+          ./windows/install.ps1 -Unattended; if ($LASTEXITCODE) { exit 1 }
+          if ((Invoke-RestMethod http://127.0.0.1:3000/api/status).setup) { throw 'the owner account was lost' }
+          if (-not (Get-ChildItem "$env:RUNNER_TEMP\copy\tippy-*.db")) { throw 'no second copy' }
+      - name: Server log
+        if: always()
+        run: Get-Content C:\ProgramData\TippyPrint\server.log | Select-String -NotMatch 'setup code'

@@ -15,7 +15,22 @@ Open http://localhost:3000. Logins: `owner`, `manager`, `cashier1`, `cashier2`, 
 
 Demonstration data lives in its own folder, `data-demo`, and never mixes with real data. Delete that folder to remove all of it. Do not put the demonstration system on the internet.
 
-## Go live
+## Run it on a shop computer (Windows)
+
+Use a Windows 10 or 11 computer that stays on during trading hours, on a UPS.
+
+1. Unzip the files. Sign in to Windows as an administrator and double-click `Install-on-Windows.bat`. Windows may warn that the file is unknown: choose **More info**, then **Run anyway**.
+2. Give a folder on a USB drive or a synced cloud folder for the second backup copy. It is refreshed every hour and is not encrypted, so keep it where only the owner can reach it.
+3. Enter the setup code it shows and create the owner account.
+4. For phones, counter photos and receipt QR codes: double-click `Connect-phones-on-Windows.bat`. It uses a free Tailscale account to give the computer a secure `https://...ts.net` address. The sign-in page is then reachable from the internet, so turn on two-step sign-in for the owner and managers.
+
+**Protect the records.** Staff must use a separate *standard* Windows account, never an administrator one: the records are locked to administrators. Keep the Windows administrator password to the owner, and turn on BitLocker or device encryption if the computer has it.
+
+The system starts with the computer, even before anyone signs in. To update, run the installer from the new files: it saves a backup first and keeps all records. Records are in `C:\ProgramData\TippyPrint`, settings and the audit key in `C:\Program Files\TippyPrint\.env`. Keep a private copy of that key. To remove the system, delete the "Tippy Print" task in Task Scheduler and then those folders.
+
+If the computer is off, nobody can sell, sign in from a phone or check a receipt. If only the internet is down, the shop computer keeps working normally.
+
+## Go live on a server
 
 You need a small Linux server (1 GB memory is a sensible start) with Docker, in a location you are satisfied with for POPIA, and a web address such as `pos.turningpointgrp.co.za` pointing to it. HTTPS is required: phone cameras, offline selling and secure sign-in do not work without it.
 
