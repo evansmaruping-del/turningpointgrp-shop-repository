@@ -32,7 +32,7 @@ export const SETTINGS = {
   cash_tolerance_cents: [0, 'money', 'Variance tolerances', 'Cash and card difference tolerance'],
   nonbillable_auto_units: [0, 'num', 'Variance tolerances', 'Test/damaged prints allowed per entry without approval'],
   require_photos: [true, 'bool', 'Controls', 'Require counter photos at opening and closing'],
-  card_ref_required: [true, 'bool', 'Controls', 'Require a Yoco reference on card payments'],
+  card_ref_required: [false, 'bool', 'Controls', 'Require a Yoco reference on card payments'],
   flag_cancellations: [3, 'num', 'Alert thresholds', 'Cancellations per employee per day'],
   flag_refunds: [3, 'num', 'Alert thresholds', 'Refunds per employee per day'],
   flag_discounts: [5, 'num', 'Alert thresholds', 'Discounted sales per employee per day'],

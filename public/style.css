@@ -64,3 +64,4 @@ dl{display:grid;grid-template-columns:auto 1fr;gap:6px 18px;margin:0}dt{color:va
 
 .pub .logo{max-width:300px;margin:0 auto 14px}
 .tabs select{width:auto;flex:none;font-weight:600}.tabs select.on{background-color:var(--ink);color:#fff}
+.keys{display:grid;grid-template-columns:repeat(6,1fr);gap:6px;padding:10px 18px;border-top:1px solid var(--line);background:var(--bg)}.keys p{grid-column:1/-1;margin:0;font-size:14px}.keys button{min-height:46px;padding:0;font-size:20px;background:#fff;color:var(--ink);border-color:#8b98a5}.keys button:hover{background:var(--tint)}.line.on{box-shadow:-4px 0 0 var(--blue)}.last{display:grid;gap:10px;padding:14px 0}.last p{margin:0}.last .row{font-size:18px}

@@ -55,7 +55,7 @@ To update: replace the files (keep `.env`), then `docker compose up -d --build`.
 - Add each machine's serial number under Machines. This repository is public, so they are not stored here.
 - "Scans sent" counts every page sent from the scanner, including your own. Log internal scans, or switch that counter off.
 - DTF and UV-DTF sheets count as a share of the roll by area, for example 0.215 m for an A3. Gaps between prints use extra film, so set a tolerance once you know what is normal. Pocket prints, name stickers and tags, tubs, colour A3 and custom quotes are not linked to a machine: log their metres or pages under Print log. The same goes for prints made as part of a CV or typing job.
-- Link each product to the machine that prints it (Products, open a product, "Printed on"). Some machines count an A3 page as 2. The HP rows count it as 1.
+- Link each product to every machine that can print it (Products, open a product, "Printed on"). Staff never choose a machine: machines sharing a product are checked together, total used against total sold, and the report still shows what each one printed. A difference therefore points to the group, not to one machine. Some machines count an A3 page as 2. The HP rows count it as 1.
 - Machines without a counter, such as DTF printers, usually show metres in the RIP software. Use that running total.
 - All tolerances and discount limits start at 0, so every difference is flagged and every discount needs approval. Relax them once you know what is normal.
 - Print the customer notice (Settings) for the counter, and the staff guide (`/guide.html`).
@@ -114,5 +114,5 @@ Commands on the server (prefix with `docker compose exec app` when using Docker)
 | Not built or not connected | Why, and what it needs |
 |---|---|
 | Direct printer counter reading | Depends on exact makes and models. Readings use photos, which the manager compares by eye. Automatic text recognition runs as well, but it could not read any of four real photos of the HP screens. |
-| Yoco card machine link | Yoco's in-person link is a mobile SDK that needs an approved key. Slip references and the daily batch total are reconciled instead. |
+| Yoco card machine link | Yoco's in-person link is a mobile SDK that needs an approved key. The daily batch total is reconciled instead. The owner can also require the slip reference on every card sale (Settings, Controls). |
 | Online shop, accounting, loyalty, commission, purchase orders, second-branch screens | Later phases. |

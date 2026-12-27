@@ -17,7 +17,8 @@ export async function sync(show) {
 }
 
 let cart = [], discount = 0, customer = null, ref = uuid(), tab = 'quick', approvalId = null;
-const reset = () => { cart = []; discount = 0; customer = null; ref = uuid(); approvalId = null; };
+let act = null, fresh = true, last = null; // the line the number pad changes, and the sale just made
+const reset = () => { cart = []; discount = 0; customer = null; ref = uuid(); approvalId = null; act = null; };
 const listPrice = l => { if (l.p.open_price) return null; const t = [...l.p.tiers].reverse().find(t => l.qty >= t.min_qty); return t ? t.price_cents : l.p.price_cents; };
 const unit = l => l.unit ?? listPrice(l);
 const lineTotal = l => Math.round(l.qty * unit(l));
@@ -40,41 +41,49 @@ export function posView() {
 
   async function add(p) {
     if (p.price_cents === null && !p.open_price) return toast(`${p.name} has no price yet. Ask a manager to set one.`, true);
-    let counter = p.counters.length === 1 ? p.counters[0] : null;
-    if (p.counters.length > 1) counter = await pickCounter(p);
-    if (p.counters.length > 1 && !counter) return;
-    const same = cart.find(l => l.p.id === p.id && l.counter?.counter_id === counter?.counter_id && l.unit === null);
-    if (same && !p.open_price && !['metre', 'sqm'].includes(p.unit)) { same.qty++; return drawCart(); }
-    const l = { p, qty: 1, unit: null, counter, description: null };
+    const same = cart.find(l => l.p.id === p.id && l.unit === null);
+    if (same && !p.open_price && !['metre', 'sqm'].includes(p.unit)) { same.qty++; act = same; fresh = true; approvalId = null; return drawCart(); }
+    const l = { p, qty: 1, unit: null, description: null };
     if (p.open_price || ['metre', 'sqm'].includes(p.unit)) { const v = await measure(l); if (!v) return; Object.assign(l, v); }
-    cart.push(l); approvalId = null; drawCart();
+    cart.push(l); act = l; fresh = true; last = null; approvalId = null; drawCart();
   }
-  const pickCounter = p => new Promise(ok => { let r = null; const d = dialog(`Which machine printed this?`, h('div.choices', p.counters.map(c => h('button', { type: 'button', onclick: () => { r = c; d.close(); } }, h('strong', c.machine), h('span', c.counter)))), { onclose: () => ok(r) }); });
   const measure = l => form(l.p.name, [
     l.p.open_price && { k: 'description', label: 'What is it for?', req: false, value: l.description }, l.p.open_price && { k: 'unit', label: `Price per ${UNIT[l.p.unit]}`, type: 'money', value: l.unit ?? l.p.price_cents ?? undefined, help: l.p.price_cents === null ? 'A manager approves quoted prices.' : `At least ${rand(l.p.price_cents)}, unless a manager approves less.` },
     ...(l.p.unit === 'sqm' ? [{ k: 'w', label: 'Width (m)', type: 'num', half: true }, { k: 'ht', label: 'Height (m)', type: 'num', half: true }, { k: 'n', label: 'Copies', type: 'num', value: 1 }] : [{ k: 'qty', label: `Quantity (${UNIT[l.p.unit]})`, type: 'num', value: l.qty }])], async v => { const qty = l.p.unit === 'sqm' ? Math.round(v.w * v.ht * v.n * 1000) / 1000 : v.qty; if (!(qty > 0)) throw new Error('Enter a quantity above zero'); return { qty, ...(l.p.open_price ? { unit: v.unit, description: v.description } : {}), ...(l.p.unit === 'sqm' ? { description: `${v.w} × ${v.ht} m × ${v.n}` } : {}) }; }, { ok: 'Add' });
 
+  const whole = l => !['metre', 'sqm'].includes(l.p.unit);
+  // Number pad: the first digit after tapping a product replaces the 1, so "tap copy, 2, 5" is 25 copies.
+  const key = k => {
+    let q = k === 'C' ? 1 : k === '⌫' ? Math.floor(act.qty / 10) || 1 : fresh ? Number(k) : act.qty * 10 + Number(k);
+    if (!q || q > 99999) return; fresh = k === 'C' || (k === '⌫' && act.qty < 10); act.qty = q; approvalId = null; drawCart(); cartEl.querySelector(`[data-key="${k}"]`)?.focus({ preventScroll: true });
+  };
+  const keypad = () => h('div.keys', h('p', 'How many? ', h('strong', act.p.name)), ['1', '2', '3', '4', '5', '⌫', '6', '7', '8', '9', '0', 'C'].map(k => h('button', { type: 'button', 'data-key': k, 'aria-label': k === 'C' ? 'Back to 1' : k === '⌫' ? 'Delete last digit' : k, onclick: () => key(k) }, k)));
+  const changeFor = t => [...new Set([1000, 2000, ...[5000, 10000, 20000].map(n => Math.ceil(t / n) * n)])].filter(n => n > t).sort((a, b) => a - b).slice(0, 4);
+  const lastSale = ({ s, ch, cash }) => h('div.last', { role: 'status' }, h('p.saleno', s.offline && !s.id ? badge('Saved on this device', 'ok') : payBadge(s.pay_status), ' ', s.sale_no), ch > 0 ? h('p.due', h('span', 'Give change'), h('strong', rand(ch))) : cash && changeFor(cash).length > 0 && [h('p.hint', 'Change to give'), changeFor(cash).map(n => h('div.row', h('span', `From ${rand(n).replace('.00', '')}`), h('strong', rand(n - cash))))], !!s.offline && !s.id && h('p.hint', 'It will be sent as soon as the connection returns.'), receiptButtons(s), h('button.pay.mob', { type: 'button', onclick: () => cartEl.classList.remove('open') }, 'Next customer'));
+
   function drawCart() {
     const n = cart.length;
     bar.replaceChildren(h('span', n ? `${n} item${n > 1 ? 's' : ''}` : 'Cart is empty'), h('strong', rand(total())), h('span', n ? 'View ▴' : ''));
-    const setQty = (l, x) => { try { const q = parseNum(x); if (!(q > 0)) throw 0; if (!['metre', 'sqm'].includes(l.p.unit) && !Number.isInteger(q)) throw 0; l.qty = q; approvalId = null; } catch { toast('Enter a valid quantity', true); } drawCart(); };
+    const setQty = (l, x) => { try { const q = parseNum(x); if (!(q > 0)) throw 0; if (whole(l) && !Number.isInteger(q)) throw 0; l.qty = q; act = l; fresh = true; approvalId = null; } catch { toast('Enter a valid quantity', true); } drawCart(); };
     cartEl.replaceChildren(
       h('div.carthead', h('h2', 'Current sale'), h('button.x.mob', { type: 'button', 'aria-label': 'Hide cart', onclick: () => cartEl.classList.remove('open') }, '×')),
-      h('div.lines', n ? cart.map((l, i) => h('div.line', h('div.lname', h('strong', l.p.name), l.counter && h('small', `${l.counter.machine} · ${l.counter.counter}`), l.description && h('small', l.description), h('small', `${rand(unit(l))} each`, l.unit !== null && !l.p.open_price && ` (list ${rand(listPrice(l))})`)), h('div.lqty', h('button', { type: 'button', 'aria-label': 'One less', onclick: () => l.qty > 1 && setQty(l, l.qty - 1) }, '−'), h('input', { value: l.qty, inputmode: 'decimal', 'aria-label': `Quantity of ${l.p.name}`, onfocus: e => e.target.select(), onchange: e => setQty(l, e.target.value) }), h('button', { type: 'button', 'aria-label': 'One more', onclick: () => setQty(l, l.qty + 1) }, '+')), h('div.ltot', rand(lineTotal(l)), h('button.linkish', { type: 'button', onclick: () => { cart.splice(i, 1); approvalId = null; drawCart(); } }, 'Remove')))) : h('p.empty', 'Tap a product to start.')),
+      h('div.lines', n ? cart.map((l, i) => h('div.line', { class: l === act ? 'on' : '', onclick: e => { if (e.target.closest('button,input')) return; act = l; fresh = true; drawCart(); } }, h('div.lname', h('strong', l.p.name), l.description && h('small', l.description), h('small', `${rand(unit(l))} each`, l.unit !== null && !l.p.open_price && ` (list ${rand(listPrice(l))})`)), h('div.lqty', h('button', { type: 'button', 'aria-label': 'One less', onclick: () => l.qty > 1 && setQty(l, l.qty - 1) }, '−'), h('input', { value: l.qty, inputmode: 'decimal', 'aria-label': `Quantity of ${l.p.name}`, onfocus: e => e.target.select(), onchange: e => setQty(l, e.target.value) }), h('button', { type: 'button', 'aria-label': 'One more', onclick: () => setQty(l, l.qty + 1) }, '+')), h('div.ltot', rand(lineTotal(l)), h('button.linkish', { type: 'button', onclick: () => { cart.splice(i, 1); if (act === l) act = cart.at(-1) || null; fresh = true; approvalId = null; drawCart(); } }, 'Remove')))) : last ? lastSale(last) : h('p.empty', 'Tap a product to start.')),
+      ...(act && whole(act) ? [keypad()] : []),
       h('div.cartfoot', h('div.row', h('span', 'Subtotal'), h('span', rand(sub()))), discount > 0 && h('div.row', h('span', 'Discount'), h('span', '−' + rand(discount))),
         h('div.row', h('span', 'Customer'), h('button.linkish', { type: 'button', onclick: async () => { if (customer) { customer = null; return drawCart(); } customer = await pickCustomer(); drawCart(); } }, customer ? `${customer.name} (remove)` : 'Add')),
         h('div.row.big', h('span', 'Total'), h('strong', rand(total()))),
-        h('div.actions', btn('Discount', askDiscount, 'ghost'), h('button.pay', { type: 'button', disabled: !n, onclick: e => busy(e.currentTarget, checkout) }, 'Take payment'))));
+        h('div.actions', ['cash', 'card'].map(m => h('button.pay', { type: 'button', disabled: !n || total() <= 0, onclick: e => busy(e.currentTarget, () => m === 'card' && state.cat.rules.card_ref_required ? checkout('card') : send([{ method: m, amount_cents: total(), reference: null, tendered_cents: null }])) }, m === 'cash' ? 'Cash' : 'Card'))),
+        h('div.actions', btn('Discount', askDiscount, 'ghost small'), h('button.ghost.small', { type: 'button', disabled: !n, onclick: e => busy(e.currentTarget, () => checkout()) }, 'EFT, split or change'))));
   }
   async function askDiscount() {
     if (!cart.length) return toast('Add a product first', true); if (state.offline) return toast('Discounts need a connection', true);
     const r = await form('Discount or price change', [{ k: 'discount', label: 'Discount on the whole sale', type: 'money', value: discount || 0 }, ...cart.map((l, i) => !l.p.open_price && { k: 'u' + i, label: `Unit price: ${l.p.name}`, type: 'money', value: unit(l), help: `List price ${rand(listPrice(l))}` })], async v => { if (v.discount > sub()) throw new Error('Discount is larger than the sale'); return v; }, { ok: 'Apply', intro: 'Anything over your limit goes to a manager or the owner for approval.' });
     if (!r) return; discount = r.discount; cart.forEach((l, i) => { if (!l.p.open_price) l.unit = r['u' + i] === listPrice(l) ? null : r['u' + i]; }); approvalId = null; drawCart();
   }
-  const items = () => cart.map(l => ({ product_id: l.p.id, qty: l.qty, counter_id: l.counter?.counter_id, description: l.description, ...(l.unit !== null ? { unit_cents: l.unit } : {}) }));
+  const items = () => cart.map(l => ({ product_id: l.p.id, qty: l.qty, description: l.description, ...(l.unit !== null ? { unit_cents: l.unit } : {}) }));
 
-  async function checkout() {
-    const due = total(), pays = []; let method = 'cash';
+  async function checkout(method = 'cash') {
+    const due = total(), pays = [];
     const body = h('div.paybody'), d = dialog('Take payment', body);
     const left = () => due - pays.reduce((a, p) => a + p.amount_cents, 0);
     const draw = () => {
@@ -88,38 +97,39 @@ export function posView() {
         if (method !== 'cash' && !rf.value.trim() && (method !== 'card' || state.cat.rules.card_ref_required)) { rf.focus(); throw new Error(method === 'card' ? 'Enter the reference from the Yoco slip' : 'Enter the payment reference'); }
         const p = { method, amount_cents: Math.min(v, left()), reference: rf.value.trim() || null, tendered_cents: method === 'cash' ? v : null };
         if (left() - p.amount_cents > 0) { pays.push(p); return draw(); }
-        await send([...pays, p]);
+        await send([...pays, p], false, d);
       }) }, 'Complete sale');
       fill(body, h('p.due', h('span', pays.length ? 'Still to pay' : 'Amount due'), h('strong', rand(left()))),
         pays.length > 0 && h('ul.paid', pays.map(p => h('li', `${METHOD[p.method]}: ${rand(p.amount_cents)}`))),
         h('div.methods', Object.entries(METHOD).map(([k, n]) => h('button', { type: 'button', 'aria-pressed': String(method === k), disabled: state.offline && !['cash', 'card'].includes(k), onclick: () => { method = k; draw(); } }, n))),
         h('div.field', h('label', { for: 'payamt' }, method === 'cash' ? 'Cash received' : 'Amount'), amt), method === 'cash' && notes.length > 0 && h('div.notes', notes.map(n => h('button', { type: 'button', onclick: () => { amt.value = (n / 100).toFixed(2); upd(); } }, rand(n).replace('.00', '')))),
         method !== 'cash' && h('div.field', h('label', { for: 'payref' }, method === 'card' ? 'Yoco slip reference' : 'Payment reference'), rf), method === 'eft' && h('p.hint', state.cat.rules.bank_details || 'Check the bank app for the money. A screenshot from the customer is not proof of payment.'), change,
-        h('div.actions', customer && !state.offline && btn('Charge to account', () => send(pays, true), 'ghost'), go));
+        h('div.actions', customer && !state.offline && btn('Charge to account', () => send(pays, true, d), 'ghost'), go));
       upd(); (method === 'cash' ? amt : rf).focus();
-    };
-    const send = async (payments, on_account) => {
-      const b = { client_ref: ref, items: items(), discount_cents: discount, customer_id: customer?.id, payments, on_account, approval_id: approvalId };
-      let s;
-      try { s = await post('/sales', b); }
-      catch (e) {
-        if (e.code === 'approval') { d.close(); const a = await approval({ type: 'discount', items: b.items, discount_cents: discount }, { intro: 'This price or discount needs approval from a manager or the owner.' }); if (a) { approvalId = a.id; toast('Approved. Take payment to finish.'); checkout(); } return; }
-        if (e.code !== 'offline') throw e;
-        if (discount || on_account || customer || cart.some(l => l.unit !== null) || payments.some(p => !['cash', 'card'].includes(p.method))) throw new Error('You are offline. Only standard-price cash and card sales can be recorded until the connection returns.');
-        const no = `OFF-${ref.slice(0, 6).toUpperCase()}`;
-        saveQueue([...queue(), { body: { ...b, items: cart.map(l => ({ product_id: l.p.id, qty: l.qty, counter_id: l.counter?.counter_id, description: l.description, unit_cents: unit(l) })), offline: true, offline_no: no, occurred_at: new Date().toISOString(), session_id: state.me.session.id, offline_user_id: state.me.id }, total: due }]);
-        s = { offline: true, sale_no: no, occurred_at: new Date().toISOString(), user_name: state.me.name, items: cart.map(l => ({ name: l.p.name, qty: l.qty, unit: l.p.unit, unit_cents: unit(l), line_cents: lineTotal(l) })), subtotal_cents: sub(), discount_cents: 0, total_cents: due, vat_cents: 0, vat_rate: 0, payments, balance_cents: 0, pay_status: 'paid' };
-      }
-      const ch = payments.reduce((a, p) => a + (p.tendered_cents ? p.tendered_cents - p.amount_cents : 0), 0);
-      d.close(); reset(); drawCart(); cartEl.classList.remove('open'); done(s, ch);
     };
     draw();
   }
-  function done(s, ch) {
-    const d = dialog(s.offline && !s.id ? 'Sale saved on this device' : 'Sale recorded', h('div.done', h('p.saleno', s.sale_no), ch > 0 && h('p.due', h('span', 'Give change'), h('strong', rand(ch))), !!s.offline && !s.id && h('p.hint', 'It will be sent as soon as the connection returns.'), receiptButtons(s), h('div.actions', btn('Next customer', () => d.close(), 'pay'))));
+  // Nothing in the sale can change while it is being sent.
+  const lock = on => { root.inert = on; };
+  async function send(payments, on_account, d) {
+    const due = total(), b = { client_ref: ref, items: items(), discount_cents: discount, customer_id: customer?.id, payments, on_account, approval_id: approvalId };
+    let s; lock(true);
+    try { try { s = await post('/sales', b); }
+    catch (e) {
+      if (e.code === 'approval') { d?.close(); lock(false); const a = await approval({ type: 'discount', items: b.items, discount_cents: discount }, { intro: 'This price or discount needs approval from a manager or the owner.' }); if (a) { approvalId = a.id; drawCart(); if (d) checkout(); toast('Approved. Take payment to finish.'); } return; }
+      if (e.code !== 'offline') throw e;
+      if (discount || on_account || customer || cart.some(l => l.unit !== null) || payments.some(p => !['cash', 'card'].includes(p.method))) throw new Error('You are offline. Only standard-price cash and card sales can be recorded until the connection returns.');
+      const no = `OFF-${ref.slice(0, 6).toUpperCase()}`;
+      saveQueue([...queue(), { body: { ...b, items: cart.map(l => ({ product_id: l.p.id, qty: l.qty, description: l.description, unit_cents: unit(l) })), offline: true, offline_no: no, occurred_at: new Date().toISOString(), session_id: state.me.session.id, offline_user_id: state.me.id }, total: due }]);
+      s = { offline: true, sale_no: no, occurred_at: new Date().toISOString(), user_name: state.me.name, items: cart.map(l => ({ name: l.p.name, qty: l.qty, unit: l.p.unit, unit_cents: unit(l), line_cents: lineTotal(l) })), subtotal_cents: sub(), discount_cents: 0, total_cents: due, vat_cents: 0, vat_rate: 0, payments, balance_cents: 0, pay_status: 'paid' };
+    }
+    } finally { lock(false); }
+    const ch = payments.reduce((a, p) => a + (p.tendered_cents ? p.tendered_cents - p.amount_cents : 0), 0);
+    d?.close(); reset(); last = { s, ch, cash: payments.length === 1 && payments[0].method === 'cash' ? payments[0].amount_cents : 0 }; drawCart();
   }
+  const root = h('section.pos', h('div.shelf', h('div.shelfhead', search, btn('Open drawer', noSale, 'ghost small')), tabs, tiles), cartEl, bar);
   draw(); drawCart();
-  return h('section.pos', h('div.shelf', h('div.shelfhead', search, btn('Open drawer', noSale, 'ghost small')), tabs, tiles), cartEl, bar);
+  return root;
 }
 const noSale = () => form('Open cash drawer without a sale', [{ k: 'reason', label: 'Reason', ph: 'For example: change for a R200 note' }], async v => { await post('/drawer', v); toast('Recorded. Open the drawer now.'); }, { ok: 'Record', intro: 'Every opening without a sale is logged for the owner.' });
 

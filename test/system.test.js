@@ -76,6 +76,7 @@ test('opening needs every reading and a photo', async () => {
   assert.equal((await c.post('/sales', { client_ref: ref(), items: [{ product_id: P('Colour copy A4'), qty: 1 }], payments: [] })).s, 400, 'unpriced product');
 });
 test('sales: server prices, quantity prices, mixed payment, no duplicates', async () => {
+  await S.owner.ok('PUT', '/settings', { card_ref_required: true });
   const c = S.cash1, bw = P('Black & white copy A4'), r = ref();
   const b = { client_ref: r, items: [{ product_id: bw, qty: 10 }], payments: [{ method: 'cash', amount_cents: 2000, tendered_cents: 5000 }] };
   const s = await c.ok('POST', '/sales', b); assert.equal(s.total_cents, 2000); assert.equal(s.pay_status, 'paid'); S.sale1 = s;
@@ -258,4 +259,20 @@ test('the second backup copy holds the database and photos, and a missing drive 
   const f = await ctx.watch.mirror(true), x = new Database(f, { readonly: true }); assert.equal(x.pragma('integrity_check', { simple: true }), 'ok'); x.close();
   assert.deepEqual(fs.readdirSync(path.join(d, 'uploads')).sort(), fs.readdirSync(ctx.cfg.uploadDir).sort()); assert.equal(await ctx.watch.mirror(), null, 'only once an hour');
   fs.writeFileSync(path.join(d, 'file'), ''); ctx.cfg.backupCopyDir = path.join(d, 'file', 'gone'); await assert.rejects(ctx.watch.mirror(true)); ctx.cfg.backupCopyDir = null;
+});
+
+test('no machine is chosen: machines that do the same work are checked together', () => {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'tp-pool-')), ctx = createApp({ dataDir: d, dbFile: path.join(d, 't.db'), uploadDir: path.join(d, 'u'), backupDir: path.join(d, 'b'), publicUrl: 'http://x', ocr: false, shopMachines: true, auditKey: 'k' }), x = ctx.db;
+  const u = { id: Number(x.prepare("INSERT INTO users(branch_id,username,name,role,pass_hash,created_at) VALUES(1,'pool','Pool','owner','x','2026-01-01')").run().lastInsertRowid), branch_id: 1, role: 'owner', name: 'Pool' }; ctx.saveSettings({ require_photos: false }, u);
+  const cs = ctx.trading.counters(1), cid = (m, n) => cs.find(c => c.machine.includes(m) && c.name === n).id, pid = n => x.prepare('SELECT id FROM products WHERE name=?').get(n).id;
+  ctx.trading.open(u, { float_cents: 0, readings: cs.map(c => ({ counter_id: c.id, value: 100 })) }); const sid = ctx.session(1).id;
+  const sell = (n, qty, method) => { const p = pid(n), t = ctx.sales.priceItems([{ product_id: p, qty }])[0].line; return ctx.sales.createSale(u, { client_ref: 'pool-' + n + qty, items: [{ product_id: p, qty }], payments: [{ method, amount_cents: t }] }); };
+  sell('Black & white copy A4', 30, 'cash'); sell('Black & white copy A4', 7, 'card'); sell('Black & white print A4', 5, 'cash');
+  const used = { [cid('E72535', 'Copy A4')]: 12, [cid('M631', 'Copy A4')]: 39, [cid('E72535', 'Print A4')]: 5 };
+  ctx.trading.close(u, { session_id: sid, counted_cents: 18500, count_detail: {}, card_batch_cents: 3500, banked_cents: 0, declared: true, readings: cs.map(c => ({ counter_id: c.id, value: 100 + (used[c.id] || 0) })) });
+  const r = ctx.trading.recon(sid), copy = r.machines.find(m => m.counter === 'Copy A4'), print = r.machines.find(m => m.counter === 'Print A4');
+  assert.deepEqual([copy.usage, copy.billable, copy.unaccounted, copy.value_cents, copy.flag], [51, 37, 14, 7000, true]); assert.deepEqual(copy.members.map(m => m.usage), [12, 39]);
+  assert.deepEqual([print.usage, print.billable, print.flag], [5, 5, false], 'copies and prints are never mixed');
+  assert.equal(r.machines.filter(m => m.flag).length, 1); assert.equal(r.machines.length, 10); assert.equal(r.machines.flatMap(m => m.members).length, 13);
+  assert.match(x.prepare("SELECT detail FROM exceptions WHERE type='machine_variance'").get().detail, /M631 \(A4\): 39/); x.close();
 });

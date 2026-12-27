@@ -231,6 +231,8 @@ export function createApp(cfg) {
     if (table === 'products') {
       const old = links(rid); if (q.body.tiers || q.body.counters || q.body.stock) {
         db.prepare('DELETE FROM price_tiers WHERE product_id=?').run(rid); for (const t of v.arr(q.body.tiers || [], 'Quantity prices', 10)) db.prepare('INSERT OR REPLACE INTO price_tiers VALUES(?,?,?)').run(rid, v.num(t.min_qty, 'Quantity', { min: 0.001 }), v.cents(t.price_cents, 'Quantity price'));
+        const on = v.arr(q.body.counters || [], 'Machines', 30).map(c => ({ ...db.prepare('SELECT unit,machine_id FROM counters WHERE id=?').get(v.id(c.counter_id, 'Machine')), n: Number(c.units_per_qty) }));
+        if (on.some(c => c.unit !== on[0].unit || c.n !== on[0].n) || new Set(on.map(c => c.machine_id)).size < on.length) fail('Machines that share a product are checked together, so list each machine once, counting in the same unit and the same amount per item. Otherwise make a separate product for each machine.');
         db.prepare('DELETE FROM product_counters WHERE product_id=?').run(rid); for (const c of v.arr(q.body.counters || [], 'Machines', 30)) db.prepare('INSERT OR REPLACE INTO product_counters VALUES(?,?,?)').run(rid, v.id(c.counter_id, 'Machine'), v.num(c.units_per_qty, 'Counts per unit', { min: 0.001 }));
         db.prepare('DELETE FROM stock_rules WHERE product_id=?').run(rid); for (const s of v.arr(q.body.stock || [], 'Materials', 30)) db.prepare('INSERT OR REPLACE INTO stock_rules VALUES(?,?,?)').run(rid, v.id(s.stock_id, 'Material'), v.num(s.qty_per_unit, 'Quantity used', { min: 0.0001 }));
         const nw = links(rid); if (JSON.stringify(old) !== JSON.stringify(nw)) diff.rules = [old, nw];

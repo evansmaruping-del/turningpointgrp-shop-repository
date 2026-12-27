@@ -65,11 +65,22 @@ export function tradingModule(ctx) {
       const tol = ctx.set('cash_tolerance_cents');
       if (Math.abs(r.cash.variance) > tol) ctx.raise({ type: 'cash_variance', severity: r.cash.variance < 0 ? 'high' : 'warning', branch_id: s.branch_id, title: `Cash ${r.cash.variance < 0 ? 'short' : 'over'} by ${rand(Math.abs(r.cash.variance))} on ${s.biz_date}`, detail: `Expected ${rand(r.cash.expected)}, counted ${rand(counted)}. Closed by ${user.name}.`, ref_type: 'session', ref_id: s.id, user_id: user.id });
       if (r.cash.card_variance !== null && Math.abs(r.cash.card_variance) > tol) ctx.raise({ type: 'card_variance', severity: 'high', branch_id: s.branch_id, title: `Card total differs from Yoco by ${rand(Math.abs(r.cash.card_variance))} on ${s.biz_date}`, detail: `Recorded ${rand(r.cash.methods.card)}, Yoco batch ${rand(card)}.`, ref_type: 'session', ref_id: s.id, user_id: user.id });
-      for (const m of r.machines) if (m.flag) ctx.raise({ type: 'machine_variance', severity: 'high', branch_id: s.branch_id, title: `${m.machine} – ${m.counter}: ${Math.abs(m.unaccounted)} ${m.unit}(s) ${m.unaccounted > 0 ? 'unaccounted for' : 'more recorded than printed'}`, detail: `Used ${m.usage}, billable ${m.billable}, authorised non-billable ${m.nonbillable}. ${m.value_cents === null ? 'No selling price set.' : 'Estimated value ' + rand(m.value_cents) + '.'}`, ref_type: 'session', ref_id: s.id });
+      for (const m of r.machines) if (m.flag) ctx.raise({ type: 'machine_variance', severity: 'high', branch_id: s.branch_id, title: `${m.machine} – ${m.counter}: ${Math.abs(m.unaccounted)} ${m.unit}(s) ${m.unaccounted > 0 ? 'unaccounted for' : 'more recorded than printed'}`, detail: `Used ${m.usage}${m.members.length > 1 ? ` (${m.members.map(x => `${x.machine}: ${x.usage}`).join(', ')})` : ''}, billable ${m.billable}, authorised non-billable ${m.nonbillable}. ${m.value_cents === null ? 'No selling price set.' : 'Estimated value ' + rand(m.value_cents) + '.'}`, ref_type: 'session', ref_id: s.id });
       const head = ctx.auditHead();
       ctx.notify(`Closing report ${s.biz_date}`, `Revenue: ${rand(r.revenue)}\nCash: ${rand(r.cash.methods.cash)}  Card: ${rand(r.cash.methods.card)}  EFT: ${rand(r.cash.methods.eft)}\nCash difference: ${rand(r.cash.variance)}\nMachine counters over tolerance: ${r.machines.filter(m => m.flag).length}\nClosed by: ${user.name}\nAudit seal: ${head.id}/${head.hash.slice(0, 16)}`);
       return { id: s.id };
     });
+  }
+
+  // Counters on different machines that print the same products are checked as one group: total used against total sold.
+  function groups(cs) {
+    const parent = new Map(cs.map(c => [c.id, c.id])), root = i => parent.get(i) === i ? i : root(parent.get(i));
+    const byId = new Map(cs.map(c => [c.id, c]));
+    for (const l of db.prepare('SELECT a.counter_id a, b.counter_id b FROM product_counters a JOIN product_counters b ON b.product_id=a.product_id AND b.counter_id>a.counter_id JOIN products p ON p.id=a.product_id WHERE p.active=1').all()) {
+      const x = byId.get(l.a), y = byId.get(l.b);
+      if (x && y && x.unit === y.unit && x.machine_id !== y.machine_id) parent.set(Math.max(root(x.id), root(y.id)), Math.min(root(x.id), root(y.id)));
+    }
+    return [...Map.groupBy(cs, c => root(c.id)).values()];
   }
 
   function recon(id) {
@@ -87,19 +98,21 @@ export function tradingModule(ctx) {
     const outstanding = one('SELECT COALESCE(SUM(b.balance_cents),0) n FROM sales s JOIN sale_balance b ON b.sale_id=s.id WHERE s.session_id=?', id);
     const cash = { float: s.float_cents, methods, adds, expenses, drops, expected, counted: s.counted_cents, variance: s.counted_cents === null ? null : s.counted_cents - expected, card_batch: s.card_batch_cents, card_variance: s.card_batch_cents === null ? null : s.card_batch_cents - methods.card, banked: s.banked_cents };
     const closes = new Map(live(id, 'close').map(r => [r.counter_id, r])), opens = live(id, 'open');
-    const machines = opens.map(o => {
-      const c = db.prepare('SELECT c.*, m.name machine FROM counters c JOIN machines m ON m.id=c.machine_id WHERE c.id=?').get(o.counter_id), e = closes.get(o.counter_id);
-      const billableSales = r3(one("SELECT COALESCE(SUM(i.counter_units),0) n FROM sale_items i JOIN sales s ON s.id=i.sale_id WHERE s.session_id=? AND s.status='completed' AND i.counter_id=?", id, c.id));
-      const cancelled = r3(one("SELECT COALESCE(SUM(i.counter_units),0) n FROM sale_items i JOIN sales s ON s.id=i.sale_id WHERE s.session_id=? AND s.status='cancelled' AND i.counter_id=?", id, c.id));
-      const prod = (st, jobs) => r3(one(`SELECT COALESCE(SUM(units),0) n FROM production_logs WHERE session_id=? AND counter_id=? AND status=? AND kind${jobs ? '=' : '<>'}'job'`, id, c.id, st));
+    const machines = groups(opens.map(o => db.prepare('SELECT c.*, m.name machine FROM counters c JOIN machines m ON m.id=c.machine_id WHERE c.id=?').get(o.counter_id))).map(cs => {
+      const ids = JSON.stringify(cs.map(c => c.id)), IN = 'IN (SELECT value FROM json_each(?))', add = f => r3(cs.reduce((t, c) => t + f(c), 0));
+      const members = cs.map(c => { const o = opens.find(x => x.counter_id === c.id), e = closes.get(c.id); return { counter_id: c.id, machine_id: c.machine_id, machine: c.machine, counter: c.name, open: o.value, close: e?.value ?? null, prev_close: o.prev_value, between: o.prev_value === null ? null : r3(o.value - o.prev_value), usage: e ? r3(e.value - o.value) : null }; });
+      const sold = st => r3(one(`SELECT COALESCE(SUM(i.counter_units),0) n FROM sale_items i JOIN sales s ON s.id=i.sale_id WHERE s.session_id=? AND s.status=? AND i.counter_id ${IN}`, id, st, ids));
+      const billableSales = sold('completed'), cancelled = sold('cancelled');
+      const prod = (st, jobs) => r3(one(`SELECT COALESCE(SUM(units),0) n FROM production_logs WHERE session_id=? AND counter_id ${IN} AND status=? AND kind${jobs ? '=' : '<>'}'job'`, id, ids, st));
       const jobUnits = prod('recorded', true), nonbillable = prod('approved', false), pending = prod('pending', false), billable = r3(billableSales + jobUnits);
-      const usage = e ? r3(e.value - o.value) : null, unaccounted = usage === null ? null : r3(usage - billable - nonbillable);
+      const usage = members.some(m => m.usage === null) ? null : r3(members.reduce((t, m) => t + m.usage, 0)), unaccounted = usage === null ? null : r3(usage - billable - nonbillable);
       const pct = usage ? r3(unaccounted / usage * 100) : unaccounted ? 100 : 0;
-      const avg = db.prepare("SELECT SUM(i.line_cents)*1.0/SUM(i.counter_units) n FROM sale_items i JOIN sales s ON s.id=i.sale_id WHERE s.session_id=? AND i.counter_id=? AND i.counter_units>0 AND s.status='completed'").get(id, c.id).n;
-      const listAvg = db.prepare('SELECT AVG(p.price_cents/pc.units_per_qty) n FROM product_counters pc JOIN products p ON p.id=pc.product_id WHERE pc.counter_id=? AND p.price_cents IS NOT NULL AND pc.units_per_qty>0').get(c.id).n;
-      const price = c.value_cents ?? avg ?? listAvg;
-      const allowed = Math.max(c.tolerance_units ?? ctx.set('tolerance_units'), Math.abs(usage || 0) * (c.tolerance_pct ?? ctx.set('tolerance_pct')) / 100);
-      return { counter_id: c.id, machine_id: c.machine_id, machine: c.machine, counter: c.name, unit: c.unit, open: o.value, close: e?.value ?? null, prev_close: o.prev_value, between: o.prev_value === null ? null : r3(o.value - o.prev_value), usage, billable, billable_sales: billableSales, billable_jobs: jobUnits, nonbillable, pending, cancelled, unaccounted, pct: usage === null ? null : pct, price_cents: price ?? null, value_cents: unaccounted === null || price == null ? null : Math.round(unaccounted * price), allowed: r3(allowed), flag: unaccounted !== null && Math.abs(unaccounted) > allowed };
+      const avg = one(`SELECT SUM(i.line_cents)*1.0/SUM(i.counter_units) n FROM sale_items i JOIN sales s ON s.id=i.sale_id WHERE s.session_id=? AND i.counter_id ${IN} AND i.counter_units>0 AND s.status='completed'`, id, ids);
+      const listAvg = one(`SELECT AVG(p.price_cents/pc.units_per_qty) n FROM product_counters pc JOIN products p ON p.id=pc.product_id WHERE pc.counter_id ${IN} AND p.price_cents IS NOT NULL AND pc.units_per_qty>0`, ids);
+      const price = cs.find(c => c.value_cents !== null)?.value_cents ?? avg ?? listAvg;
+      const allowed = Math.max(add(c => c.tolerance_units ?? ctx.set('tolerance_units')), add(c => Math.abs(members.find(m => m.counter_id === c.id).usage || 0) * (c.tolerance_pct ?? ctx.set('tolerance_pct')) / 100));
+      const solo = members.length === 1, names = k => [...new Set(members.map(m => m[k]))].join(' + ');
+      return { counter_id: cs[0].id, machine_id: solo ? cs[0].machine_id : null, machine: names('machine'), counter: names('counter'), unit: cs[0].unit, open: solo ? members[0].open : null, close: solo ? members[0].close : null, prev_close: solo ? members[0].prev_close : null, between: solo ? members[0].between : null, members, usage, billable, billable_sales: billableSales, billable_jobs: jobUnits, nonbillable, pending, cancelled, unaccounted, pct: usage === null ? null : pct, price_cents: price ?? null, value_cents: unaccounted === null || price == null ? null : Math.round(unaccounted * price), allowed: r3(allowed), flag: unaccounted !== null && Math.abs(unaccounted) > allowed };
     });
     return { session: s, cash, revenue: gross - refunds, gross, refunds, deposits, outstanding, sales_count: one("SELECT COUNT(*) n FROM sales WHERE session_id=? AND status='completed'", id), cancelled_count: one("SELECT COUNT(*) n FROM sales WHERE session_id=? AND status='cancelled'", id), machines, readings: { open: opens, close: [...closes.values()] } };
   }

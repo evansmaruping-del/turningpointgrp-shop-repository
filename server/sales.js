@@ -31,8 +31,9 @@ export function salesModule(ctx) {
       if (!job) {
         const opts = db.prepare('SELECT pc.*, c.machine_id, c.name cname, m.name mname FROM product_counters pc JOIN counters c ON c.id=pc.counter_id JOIN machines m ON m.id=c.machine_id WHERE pc.product_id=? AND c.active=1 AND m.active=1').all(p.id);
         if (opts.length) {
-          counter = i.counter_id ? opts.find(o => o.counter_id === i.counter_id) : opts.length === 1 ? opts[0] : null;
-          if (!counter) fail(`Choose the machine used for ${p.name}`, 400, 'machine');
+          // Staff do not choose a machine. A product that several machines can print is checked against
+          // those machines together (see recon), so the first counter only marks the group.
+          counter = opts.find(o => o.counter_id === i.counter_id) ?? (opts.length === 1 ? opts[0] : { ...opts[0], machine_id: null });
         }
       }
       return { p, qty, list, unit, line: Math.round(qty * unit), description: v.str(i.description, 'Description', { opt: true, max: 200 }), counter };
