@@ -26,7 +26,7 @@ Use a Windows 10 or 11 computer that stays on during trading hours, on a UPS.
 
 **Protect the records.** Staff must use a separate *standard* Windows account, never an administrator one: the records are locked to administrators. Keep the Windows administrator password to the owner, and turn on BitLocker or device encryption if the computer has it.
 
-The system starts with the computer, even before anyone signs in. To update, run the installer from the new files: it saves a backup first and keeps all records. Records are in `C:\ProgramData\TippyPrint`, settings and the audit key in `C:\Program Files\TippyPrint\.env`. Keep a private copy of that key. To remove the system, delete the "Tippy Print" task in Task Scheduler and then those folders.
+The system starts with the computer, even before anyone signs in. If it does not start, the installer shows the reason. To update, run the installer from the new files: it saves a backup first and keeps all records. Records are in `C:\ProgramData\TippyPrint`, settings and the audit key in `C:\Program Files\TippyPrint\.env`. Keep a private copy of that key. To remove the system, delete the "Tippy Print" task in Task Scheduler and then those folders.
 
 If the computer is off, nobody can sell, sign in from a phone or check a receipt. If only the internet is down, the shop computer keeps working normally.
 

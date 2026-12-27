@@ -46,6 +46,16 @@ jobs:
           ./windows/install.ps1 -Unattended; if ($LASTEXITCODE) { exit 1 }
           if ((Invoke-RestMethod http://127.0.0.1:3000/api/status).setup) { throw 'the owner account was lost' }
           if (-not (Get-ChildItem "$env:RUNNER_TEMP\copy\tippy-*.db")) { throw 'no second copy' }
+      - name: A failed start shows the reason and hides the setup code
+        run: |
+          . ./windows/common.ps1
+          $code = ((Get-Content $EnvFile) -like 'SETUP_CODE=*')[0].Substring(11)
+          Stop-Tippy; Set-EnvValue 'PORT' '99999'
+          $out = & { try { Start-Tippy -Seconds 12 } catch { Write-Host $_.Exception.Message } } 6>&1 | Out-String
+          Set-EnvValue 'PORT' '3000'; Write-Host $out
+          if ($out -notmatch 'did not start' -or $out -notmatch '99999') { throw 'the reason is not shown' }
+          if ($out -match $code) { throw 'the setup code is shown' }
+          Stop-Tippy; Start-Tippy | Out-Null
       - name: Server log
         if: always()
         run: Get-Content C:\ProgramData\TippyPrint\server.log | Select-String -NotMatch 'setup code'

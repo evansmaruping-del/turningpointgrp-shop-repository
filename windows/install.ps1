@@ -9,6 +9,9 @@ function Find-Node {
 }
 try {
   Write-Host "`nTippy Print: installing on this computer`n" -ForegroundColor Cyan
+  $once = New-Object Threading.Mutex($false, 'Global\TippyPrintInstall')
+  try { $mine = $once.WaitOne(0) } catch [Threading.AbandonedMutexException] { $mine = $true }
+  if (-not $mine) { throw 'The installer is already open in another window. Finish or close that one first.' }
   $node = Find-Node
   if (-not $node -and (Get-Command winget.exe -ErrorAction SilentlyContinue)) {
     Write-Host 'Installing Node.js, which the system runs on...'
@@ -35,6 +38,9 @@ try {
   & (Join-Path (Split-Path $node) 'npm.cmd') ci --omit=dev --no-fund --no-audit
   $code = $LASTEXITCODE; Pop-Location
   if ($code) { throw 'The download failed. Check the internet connection and run this again.' }
+  Write-Host "Checking that it can run here (Node.js $(& $node --version))..."
+  & $node (Join-Path $App 'windows\check.mjs')
+  if ($LASTEXITCODE) { throw 'This computer stopped a part of Tippy Print from running. Send a photo of this window to get help.' }
 
   New-Item -ItemType Directory -Force $Data | Out-Null
   Protect-Path $Root -Folder
