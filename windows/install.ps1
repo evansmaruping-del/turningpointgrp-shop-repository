@@ -4,7 +4,7 @@ $Source = Split-Path $PSScriptRoot
 
 function Find-Node {
   foreach ($c in @((Get-Command node.exe -ErrorAction SilentlyContinue).Source, (Join-Path $env:ProgramFiles 'nodejs\node.exe'))) {
-    if ($c -and (Test-Path $c) -and [int]((& $c -p 'process.versions.node.split(".")[0]')) -ge 22) { return $c }
+    if ($c -and (Test-Path $c) -and [int]((& $c --version).TrimStart('v').Split('.')[0]) -ge 22) { return $c }
   }
 }
 try {
