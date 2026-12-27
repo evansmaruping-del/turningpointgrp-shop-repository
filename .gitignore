@@ -1,0 +1,14 @@
+node_modules/
+data/
+data-demo/
+.env
+
+# Local files that must never be published
+.env.*
+!.env.example
+*.db
+*.db-*
+audit.key
+*.pem
+backups/
+uploads/

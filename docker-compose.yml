@@ -1,0 +1,15 @@
+services:
+  app:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    environment: { PORT: "3000", DATA_DIR: /data }
+    volumes: ["tippy-data:/data"]
+  web: # obtains and renews the https certificate automatically
+    image: caddy:2
+    restart: unless-stopped
+    command: caddy reverse-proxy --from ${DOMAIN:?Set DOMAIN, for example pos.turningpointgrp.co.za} --to app:3000
+    ports: ["80:80", "443:443"]
+    volumes: ["caddy-data:/data"]
+    depends_on: [app]
+volumes: { tippy-data: {}, caddy-data: {} }
