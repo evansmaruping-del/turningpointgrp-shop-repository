@@ -240,7 +240,7 @@ test('photo text comparison', () => { assert.equal(compare('TOTAL 184 212', 1842
 
 test('the shop machines are set up once, and one photo may cover one machine only', async () => {
   const d = fs.mkdtempSync(path.join(os.tmpdir(), 'tp-shop-')), f = path.join(d, 't.db'); let x = openDb(f, true); x.close(); x = openDb(f, true);
-  assert.deepEqual(x.prepare('SELECT make_model m FROM machines ORDER BY id').all().map(x => x.m), ['HP LaserJet MFP E72535', 'HP LaserJet MFP M631', 'HP inkjet (model to be confirmed)', ...Array(4).fill('AM.CO.ZA, XP600 heads')]);
+  assert.deepEqual(x.prepare('SELECT make_model m FROM machines ORDER BY id').all().map(x => x.m), ['HP LaserJet MFP E72535', 'HP LaserJet MFP M631', 'HP Smart Tank 585', ...Array(4).fill('AM.CO.ZA, XP600 heads')]);
   assert.equal(x.prepare('SELECT COUNT(*) n FROM products WHERE price_cents IS NOT NULL').get().n, 182);
   const q = n => x.prepare('SELECT price_cents c, open_price o, active a, (SELECT COUNT(*) FROM product_counters WHERE product_id=p.id) m FROM products p WHERE name=?').get(n);
   for (const [n, want] of Object.entries({ 'Black & white copy A4': [500, 0, 1, 2], 'ID copy, front and back – black & white': [700, 0, 1, 2], 'Document scanning': [1500, 0, 1, 2], 'Document binding': [3500, 1, 1, 0], 'DTF A3': [10000, 0, 1, 1], 'Lamination A4': [3000, 0, 1, 0], 'Colour print A4': [1000, 0, 1, 1], 'Vehicle branding and wrapping': [null, 1, 1, 0], 'Black & white print A3': [null, 0, 1, 1] })) assert.deepEqual(Object.values(q(n)), want, n);
