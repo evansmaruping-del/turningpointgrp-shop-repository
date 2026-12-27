@@ -11,7 +11,7 @@ Run with `npm test`. The tests start the real server with an empty database and 
 | Refunds and cancellations | Approval only; original stays; cannot exceed what was paid; past days unchanged |
 | Tamper resistance | 15 direct attempts to delete or edit database records are refused; an altered audit entry is found |
 | Fast selling | In Chromium: product, number pad, one-tap cash and card, change shown, discount approval, split payment, offline sale and phone layout |
-| Machines | Several machines checked together without staff choosing one; exact unaccounted units, percentage and value; closing readings carried to the next opening, including overnight prints and corrections; separate after-hours alert when that setting is off; no closing without photos; reused photo; corrections keep the original |
+| Machines | Several machines checked together without staff choosing one; exact unaccounted units, percentage and value; closing readings carried to the next opening, including overnight prints and corrections; separate after-hours alert when that setting is off; a number or a photo is enough, photo-only readings wait for a manager, both can be demanded; reused photo; corrections keep the original |
 | Cash | Expected cash from every kind of movement; shortage alert; card batch check; approved report locked |
 | Jobs | Full workflow; deposit, artwork approval, card scan and payment before release |
 | Offline | Late, other-employee and price-difference sales recorded once and flagged |

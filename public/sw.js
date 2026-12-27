@@ -1,5 +1,5 @@
 // Keeps the app itself available without a connection. Business data is never cached here.
-const V = 'tp-5', FILES = ['/', '/style.css', '/archivo.woff2', '/logo.png', '/icon-192.png', '/manifest.webmanifest', '/js/app.js', '/js/core.js', '/js/pos.js', '/js/till.js', '/js/jobs.js', '/js/admin.js', '/js/jsqr.js', '/guide.html', '/doc.css'];
+const V = 'tp-6', FILES = ['/', '/style.css', '/archivo.woff2', '/logo.png', '/icon-192.png', '/manifest.webmanifest', '/js/app.js', '/js/core.js', '/js/pos.js', '/js/till.js', '/js/jobs.js', '/js/admin.js', '/js/jsqr.js', '/guide.html', '/doc.css'];
 self.addEventListener('install', e => e.waitUntil(caches.open(V).then(c => Promise.all(FILES.map(f => c.add(f).catch(() => {})))).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => x !== V).map(x => caches.delete(x)))).then(() => self.clients.claim())));
 self.addEventListener('fetch', e => {

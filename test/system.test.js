@@ -67,6 +67,7 @@ test('products cannot be sold until priced, or before the shop is opened', async
   await price('Black & white copy A3', 400, { counters: [{ counter_id: S.bw, units_per_qty: 2 }] }); await price('DTF print', 18000, { counters: [{ counter_id: S.dtf, units_per_qty: 1 }] }); await price('Lamination A4', 2000);
 });
 test('opening needs every reading and a photo', async () => {
+  await S.owner.ok('PUT', '/settings', { require_photos: true });
   const c = S.cash1, r = await reads(c, { [S.bw]: 1000, [S.dtf]: 50.5 }); assert.ok((await c.ok('GET', '/session')).counters.every(x => x.machine_id), 'photos are shared by machine');
   assert.equal((await c.post('/session/open', { float_cents: 50000, readings: [r[0]] })).s, 400);
   assert.equal((await c.post('/session/open', { float_cents: 50000, readings: r.map(({ photo_id, ...x }) => x) })).s, 400);
@@ -282,6 +283,7 @@ test('closing readings become the next opening, and overnight prints and correct
   const d = fs.mkdtempSync(path.join(os.tmpdir(), 'tp-carry-')), ctx = createApp({ dataDir: d, dbFile: path.join(d, 't.db'), uploadDir: path.join(d, 'u'), backupDir: path.join(d, 'b'), publicUrl: 'http://x', ocr: false, shopMachines: true, auditKey: 'k' }), x = ctx.db, T = ctx.trading;
   const user = (n, role) => ({ id: Number(x.prepare("INSERT INTO users(branch_id,username,name,role,pass_hash,created_at) VALUES(1,?,?,?,'x','2026')").run(n, n, role).lastInsertRowid), branch_id: 1, role, name: n }), u = user('closer', 'cashier'), u2 = user('opener', 'cashier'), o = user('boss', 'owner');
   const photo = n => Number(x.prepare("INSERT INTO files(token,name,mime,size,sha256,purpose,user_id,created_at) VALUES(?,?,'image/jpeg',1,?,'reading',?,'2026')").run('t' + n, 'p', 'h' + n, u.id).lastInsertRowid);
+  ctx.saveSettings({ require_photos: true }, o);
   const cs = T.counters(1), all = (v, day) => cs.map(c => ({ counter_id: c.id, value: v, photo_id: photo(`${day}-${c.machine_id}-${c.id}`) })), n = t => x.prepare('SELECT COUNT(*) n FROM exceptions WHERE type=?').get(t).n;
   const close = (v, day) => T.close(u, { session_id: ctx.session(1).id, counted_cents: 0, count_detail: {}, banked_cents: 0, declared: true, readings: all(v, day) });
   assert.equal(T.openingNeeds(1).counters.length, 13); assert.throws(() => T.open(u, { float_cents: 0 }), /Enter the reading/, 'the first day needs readings');
@@ -296,4 +298,20 @@ test('closing readings become the next opening, and overnight prints and correct
   close(170, 'd'); assert.equal(T.recon(s2).machines.flatMap(m => m.members).find(m => m.counter_id === cs[0].id).usage, 25, 'everything since the last closing is counted, overnight included');
   T.approve(o, s1, { note: 'checked' }); assert.equal(n('afterhours_usage'), 0); T.correct(o, live(s2, 'open').id, { value: 146, note: 'closing was misread' }); assert.equal(n('afterhours_usage'), 1, 'a gap between two days is always reported');
   T.approve(o, s2, { note: 'checked' }); assert.throws(() => T.correct(o, live(s2, 'close').id, { value: 1, note: 'tamper' }), /locked/); x.close();
+});
+
+test('a machine needs a number or a photo; a photo without a number waits for a manager', () => {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'tp-either-')), ctx = createApp({ dataDir: d, dbFile: path.join(d, 't.db'), uploadDir: path.join(d, 'u'), backupDir: path.join(d, 'b'), publicUrl: 'http://x', ocr: false, shopMachines: true, auditKey: 'k' }), x = ctx.db, T = ctx.trading;
+  const user = (n, role) => ({ id: Number(x.prepare("INSERT INTO users(branch_id,username,name,role,pass_hash,created_at) VALUES(1,?,?,?,'x','2026')").run(n, n, role).lastInsertRowid), branch_id: 1, role, name: n }), u = user('closer', 'cashier'), o = user('boss', 'owner');
+  let k = 0; const photo = () => Number(x.prepare("INSERT INTO files(token,name,mime,size,sha256,purpose,user_id,created_at) VALUES(?,'p','image/jpeg',1,?,'reading',?,'2026')").run('t' + ++k, 'h' + k, u.id).lastInsertRowid);
+  const cs = T.counters(1), a = cs.find(c => c.name === 'Copy A4' && c.machine.includes('M631')), n = t => x.prepare("SELECT COUNT(*) n FROM exceptions WHERE type=? AND status='open'").get(t).n;
+  const close = rs => T.close(u, { session_id: ctx.session(1).id, counted_cents: 0, count_detail: {}, banked_cents: 0, declared: true, readings: rs }), nums = (v, own) => cs.map(c => ({ counter_id: c.id, value: v, ...(c.id === a.id ? own : {}) })), copy = s => T.recon(s).machines.find(m => m.counter === 'Copy A4');
+  T.open(u, { float_cents: 0, readings: nums(100) }); const s1 = ctx.session(1).id;
+  assert.throws(() => close(nums(100, { value: null })), /or upload a photo/); close(nums(100, { value: null, photo_id: photo() }));
+  assert.deepEqual([copy(s1).waiting, copy(s1).usage, copy(s1).unaccounted, copy(s1).flag], [true, null, null, false]); assert.deepEqual([n('reading_needed'), n('machine_variance')], [1, 0]);
+  assert.throws(() => T.approve(o, s1, { note: 'looks fine' }), /missing machine numbers/);
+  T.open(u, { float_cents: 0 }); const s2 = ctx.session(1).id; close(nums(100, { value: 130 })); assert.deepEqual([copy(s2).waiting, copy(s2).flag], [true, false], 'the next day waits too');
+  const id = x.prepare("SELECT id FROM readings WHERE session_id=? AND phase='close' AND counter_id=? AND superseded_by IS NULL").get(s1, a.id).id; T.correct(o, id, { value: 112, note: 'Read from the photo' });
+  assert.deepEqual([copy(s1).usage, copy(s1).unaccounted, copy(s2).usage, copy(s2).unaccounted], [12, 12, 18, 18]); assert.deepEqual([n('reading_needed'), n('machine_variance')], [0, 2], 'both days are compared once the number is in');
+  T.approve(o, s1, { note: 'checked' }); T.approve(o, s2, { note: 'checked' }); x.close();
 });

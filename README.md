@@ -88,6 +88,7 @@ Commands on the server (prefix with `docker compose exec app` when using Docker)
 ## How the figures work
 
 - **Unaccounted prints** = closing counter − opening counter − pages sold − job printing logged − approved test, damaged and internal prints. Cancelled sales do not count as sold.
+- **Closing readings** are typed, or sent as a photo from which a manager enters the number. The day cannot be locked, and that machine is not compared, until the number is in. To demand both for every machine, turn on "Require a photo and a typed number" under Settings, Controls.
 - **Opening readings** are the previous closing readings, with the same photos. Prints made while the shop is closed therefore count in the next day, and correcting a closing reading corrects the next opening too. To read the machines at opening as well and get a separate after-hours alert (opening − previous closing), turn off "Use the closing readings as the next opening" under Settings, Controls.
 - **Estimated value** uses the value set on the counter, else the day's average selling price, else the average list price.
 - **Expected cash** = float + cash taken − cash refunds + cash added − approved expenses − cash banked.

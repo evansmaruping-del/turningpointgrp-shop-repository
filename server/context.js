@@ -31,7 +31,7 @@ export const SETTINGS = {
   tolerance_units: [0, 'num', 'Variance tolerances', 'Machine variance tolerance (units)', 'The larger of the two tolerances applies.'],
   cash_tolerance_cents: [0, 'money', 'Variance tolerances', 'Cash and card difference tolerance'],
   nonbillable_auto_units: [0, 'num', 'Variance tolerances', 'Test/damaged prints allowed per entry without approval'],
-  require_photos: [true, 'bool', 'Controls', 'Require photos of the machine readings'],
+  require_photos: [false, 'bool', 'Controls', 'Require a photo and a typed number for every machine reading', 'When off, staff do either one: type the number, or upload a photo and a manager enters the number later.'],
   carry_readings: [true, 'bool', 'Controls', 'Use the closing readings as the next opening', 'Staff photograph and read the machines once a day, at closing. Prints made overnight then count in the next day. Turn off to read the machines at opening too and get a separate after-hours alert.'],
   card_ref_required: [false, 'bool', 'Controls', 'Require a Yoco reference on card payments'],
   flag_cancellations: [3, 'num', 'Alert thresholds', 'Cancellations per employee per day'],
