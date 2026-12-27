@@ -21,8 +21,10 @@ export function salesModule(ctx) {
       if (!p) fail('Product not found');
       const qty = v.num(i.qty, `Quantity of ${p.name}`, { min: 0.001, max: 1e6 });
       if (['page', 'item', 'sheet', 'job', 'design'].includes(p.unit) && !Number.isInteger(qty)) fail(`${p.name} is sold in whole units`);
-      const list = p.open_price ? null : listPrice(p, qty);
       const given = v.cents(i.unit_cents, `Price of ${p.name}`, { opt: true });
+      // A price on an "entered at the till" product is its minimum: going below it counts as a discount.
+      const low = p.open_price && p.price_cents !== null && given !== null && given < p.price_cents;
+      const list = p.open_price ? (low ? p.price_cents : null) : listPrice(p, qty);
       if (given === null && list === null) fail(p.open_price ? `Enter a price for ${p.name}` : `${p.name} has no price yet. Ask a manager to set one.`);
       const unit = given ?? list;
       let counter = null;
@@ -46,7 +48,8 @@ export function salesModule(ctx) {
     const changed = lines.some(l => l.list !== null && l.unit !== l.list);
     const cap = user.role === 'owner' ? 100 : user.role === 'manager' ? ctx.set('discount_max_manager') : ctx.set('discount_max_cashier');
     const above = lines.some(l => l.list !== null && l.unit > l.list);
-    return { subtotal, off, pct, needs: user.role !== 'owner' && ((off > 0 && pct > cap + 1e-9) || above || (changed && cap === 0)) };
+    const quoted = lines.some(l => l.p.open_price && l.p.price_cents === null); // no price list to compare with
+    return { subtotal, off, pct, needs: user.role !== 'owner' && ((quoted && !can(user, 'approve')) || (off > 0 && pct > cap + 1e-9) || above || (changed && cap === 0)) };
   }
   const cartKey = (lines, discount) => sha(JSON.stringify([lines.map(l => [l.p.id, l.qty, l.unit]), discount]));
   function checkCart(user, lines, discount, approval_id, what) {
@@ -56,7 +59,7 @@ export function salesModule(ctx) {
     if (!ap || ap.type !== 'discount' || ap.status !== 'approved' || JSON.parse(ap.payload).key !== cartKey(lines, discount))
       ctx.block('This price or discount needs approval from a manager or the owner.', () => {
         ctx.audit(user, 'discount.blocked', what, null, { off: a.off, pct: r3(a.pct) });
-        ctx.raise({ type: 'unauthorised_discount', severity: 'warning', branch_id: user.branch_id, title: `Unapproved discount attempted by ${user.name}`, detail: `${rand(a.off)} (${a.pct.toFixed(1)}%) off list price`, user_id: user.id, dedupe: `ud:${user.id}:${now().slice(0, 16)}` });
+        if (a.off > 0) ctx.raise({ type: 'unauthorised_discount', severity: 'warning', branch_id: user.branch_id, title: `Unapproved discount attempted by ${user.name}`, detail: `${rand(a.off)} (${a.pct.toFixed(1)}%) off list price`, user_id: user.id, dedupe: `ud:${user.id}:${now().slice(0, 16)}` });
       }, 403, 'approval');
     if (db.prepare("UPDATE approvals SET status='used' WHERE id=? AND status='approved'").run(ap.id).changes !== 1) fail('That approval has already been used');
     return { ...a, approval: ap.id };
@@ -126,6 +129,7 @@ export function salesModule(ctx) {
       for (const l of lines) ctx.stock.consume(user, l.p.id, l.qty, { kind: 'sale', sale_id: sale.id, machine_id: l.counter?.machine_id });
       ctx.audit(user, 'sale.create', 'sale', sale.id, { sale_no: sale.sale_no, total, discount, off_list: chk.off || undefined, offline: offline || undefined }, ip);
       if (mismatch) ctx.raise({ type: 'offline_price', severity: 'warning', branch_id: user.branch_id, title: `Offline sale ${sale.sale_no} differs from the price list`, detail: `Difference ${rand(mismatch)}. Prices may have changed while the device was offline.`, ref_type: 'sale', ref_id: sale.id, user_id: seller.id });
+      if (offline && lines.some(l => l.p.open_price)) ctx.raise({ type: 'offline_price', severity: 'warning', branch_id: user.branch_id, title: `Offline sale ${sale.sale_no} has a price typed in without approval`, detail: `Total ${rand(total)}. The till does not normally allow this offline.`, ref_type: 'sale', ref_id: sale.id, user_id: seller.id });
       if (late || seller.id !== user.id) ctx.raise({ type: 'offline_late', severity: 'warning', branch_id: user.branch_id, title: `Offline sale ${sale.sale_no} ${late ? 'arrived after closing' : 'was synced by another employee'}`, detail: `Sold by ${seller.name}, synced by ${user.name}.`, ref_type: 'sale', ref_id: sale.id, user_id: seller.id });
       if (chk.off > 0) pattern(seller, 'discount', "SELECT COUNT(*) n FROM sales s WHERE user_id=? AND biz_date=? AND (discount_cents>0 OR EXISTS(SELECT 1 FROM sale_items i WHERE i.sale_id=s.id AND i.unit_cents<i.list_cents))", 'flag_discounts', 'discounted sales');
       return detail(sale.id);

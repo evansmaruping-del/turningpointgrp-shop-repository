@@ -41,7 +41,7 @@ if (fresh) {
   const readings = () => Object.entries(count).map(([c, val]) => ({ counter_id: Number(c), value: Math.round(val * 100) / 100 }));
   let jobs = 0;
   const makeJob = (title, item, qty, unit, to, dep) => {
-    const j = ctx.jobs.create(c1, { customer_id: pick(cus), title, specs: 'Demonstration job', assigned_to: Number(des.id), machine_id: db.prepare('SELECT machine_id FROM counters WHERE id=?').get(item === 'Banner' ? eco : dtf).machine_id, due_date: new RealDate(Date.now() + 4 * 864e5).toISOString().slice(0, 10), items: [{ product_id: P(item), qty, ...(unit ? { unit_cents: unit } : {}) }] }); jobs++;
+    const j = ctx.jobs.create(unit ? manager : c1, { customer_id: pick(cus), title, specs: 'Demonstration job', assigned_to: Number(des.id), machine_id: db.prepare('SELECT machine_id FROM counters WHERE id=?').get(item === 'Banner' ? eco : dtf).machine_id, due_date: new RealDate(Date.now() + 4 * 864e5).toISOString().slice(0, 10), items: [{ product_id: P(item), qty, ...(unit ? { unit_cents: unit } : {}) }] }); jobs++;
     const F = ['quotation', 'awaiting_deposit', 'artwork', 'customer_approval', 'ready_for_production', 'in_production', 'quality_control', 'ready_for_collection'];
     for (const s of F.slice(0, F.indexOf(to) + 1)) { if (s === 'artwork') ctx.sales.pay(c1, db.prepare('SELECT sale_id FROM jobs WHERE id=?').get(j.id).sale_id, { method: 'eft', reference: 'DEMO-J' + jobs, amount_cents: Math.round(j.total_cents * dep) }); ctx.jobs.move(manager, j.id, { to: s, customer_approved: true, card_token: j.token }); if (s === 'in_production') { const c = item === 'Banner' ? eco : dtf; ctx.trading.logProduction(op, { kind: 'job', counter_id: Number(c), units: qty, job_id: j.id }); count[c] += qty; } }
   };

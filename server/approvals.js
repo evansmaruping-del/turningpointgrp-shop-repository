@@ -21,7 +21,7 @@ export function approvalsModule(ctx) {
       if (type === 'discount') {
         need('sale');
         const lines = ctx.sales.priceItems(b.items, { job: true }), disc = v.cents(b.discount_cents ?? 0, 'Discount'), a = ctx.sales.assess(user, lines, disc);
-        x = { payload: { key: ctx.sales.cartKey(lines, disc), lines: lines.map(l => ({ name: l.p.name, qty: l.qty, list: l.list, unit: l.unit })), discount: disc }, amount_cents: a.off, summary: `${rand(a.off)} (${a.pct.toFixed(1)}%) off: ${lines.map(l => `${l.p.name} × ${l.qty}${l.list !== null && l.unit !== l.list ? ` at ${rand(l.unit)} instead of ${rand(l.list)}` : ''}`).join(', ')}. Customer pays ${rand(a.subtotal - disc)}` };
+        x = { payload: { key: ctx.sales.cartKey(lines, disc), lines: lines.map(l => ({ name: l.p.name, qty: l.qty, list: l.list, unit: l.unit })), discount: disc }, amount_cents: a.off, summary: `${a.off ? `${rand(a.off)} (${a.pct.toFixed(1)}%) off` : 'Price check'}: ${lines.map(l => `${l.p.name} × ${l.qty}${l.list !== null && l.unit !== l.list ? ` at ${rand(l.unit)} instead of ${rand(l.list)}` : l.p.open_price ? ` at a quoted ${rand(l.unit)}` : ''}`).join(', ')}. Customer pays ${rand(a.subtotal - disc)}` };
       } else if (type === 'refund' || type === 'cancel') {
         need('sale');
         const s = ctx.sales.detail(v.id(b.sale_id, 'Sale')); ctx.sales.mayView(user, s);

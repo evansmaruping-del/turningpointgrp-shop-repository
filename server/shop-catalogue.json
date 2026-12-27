@@ -52,13 +52,9 @@
     ["Rugby Kit", "item", 96000, "SUB35"]
   ],
   "Pull-Up & X-Frame Banners": [
-    ["Economy PVC Pull-Up 85x200cm", "item", 104000, "PUB01"],
-    ["Deluxe PVC/Layflat Pull-Up 85x200cm", "item", 136000, "PUB03"],
     ["Double-Sided Layflat Pull-Up 85x200cm", "item", 272000, "PUB04"],
     ["Deluxe Pull-Up 120x200cm", "item", 288000, "PUB05A"],
     ["Deluxe Pull-Up 150x200cm", "item", 384000, "PUB05B"],
-    ["X-Frame 60x160cm", "item", 56000, null],
-    ["X-Frame 80x180cm", "item", 72000, null],
     ["Pop-Up Banner 2x1m", "item", 208000, "PUB20"],
     ["Pop-Up Banner 1.5x0.7m", "item", 184000, "PUB15"]
   ],
@@ -116,10 +112,6 @@
     ["Director's Chair Aluminium", "item", 104000, "DCA01"]
   ],
   "Business Print": [
-    ["Business Cards Single-Sided (300)", "item", 72000, "BC01"],
-    ["Business Cards Double-Sided (300)", "item", 96000, "BC02"],
-    ["Business Cards Single-Sided (1000)", "item", 128000, "BC05"],
-    ["Business Cards Double-Sided (1000)", "item", 176000, "BC06"],
     ["Invoice Book A5 Duplicate 100pg", "item", 21500, "IB01"],
     ["Invoice Book A4 Duplicate 100pg", "item", 40000, "IB04"],
     ["Brochure Trifold A4 (2500 qty)", "item", 400000, "BRO01"],
@@ -140,19 +132,14 @@
     ["Keyholder", "item", 7000, "GFT02"],
     ["A5 Notebook", "item", 11000, "GFT03"],
     ["Lanyard", "item", 3000, "GFT04"],
-    ["Mug", "item", 7000, "GFT05"],
     ["Cooler Bag", "item", 24000, "GFT06"],
     ["Power Bank", "item", 88000, "GFT07"],
     ["Award / Trophy", "item", 40000, "GFT08"],
     ["Cushion", "item", 40000, "GFT09"],
-    ["Lunch Box (no bottle)", "item", 19000, "GFT10"],
-    ["Lunch Box with Bottle", "item", 24000, "GFT11"],
-    ["Tumbler", "item", 24000, "GFT12"],
     ["Ruler", "item", 5000, "GFT17"],
     ["A4 Desk Calendar", "item", 7000, "GFT18"]
   ],
   "Vinyl & Large Format": [
-    ["PVC / Vinyl per metre", "metre", 16000, "VNY01"],
     ["Clear Vinyl per metre", "metre", 19000, "VNY02"],
     ["A1 Canvas", "item", 112000, "VNY04"],
     ["A0 Canvas", "item", 240000, "VNY05"],
@@ -167,9 +154,6 @@
     ["DTF Setup Fee", "item", 24000, "EMB02"],
     ["Pocket Size Embroidery", "item", 6500, "EMB03"],
     ["A4 Only Embroidery", "item", 8000, "EMB06"],
-    ["DTF Pocket Size", "item", 4000, "EMB07"],
-    ["DTF A4 Only", "item", 8000, "EMB10"],
-    ["DTF A3 Only", "item", 16000, "EMB11"],
     ["DTF A3 Both Sides", "item", 27000, "EMB12"]
   ],
   "Diaries & Calendars": [

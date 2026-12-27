@@ -33,7 +33,7 @@ export function posView() {
   const draw = () => {
     drawTabs(); const q = search.value.trim().toLowerCase();
     const list = state.cat.products.filter(p => q ? p.name.toLowerCase().includes(q) || p.barcode === search.value.trim() : tab === 'quick' ? p.quick : p.category_id === tab);
-    tiles.replaceChildren(...list.map(p => h('button.tile', { type: 'button', class: p.price_cents === null && !p.open_price ? 'off' : '', onclick: () => add(p) }, h('strong', p.name), h('span', p.open_price ? 'Enter price' : p.price_cents === null ? 'No price set' : `${rand(p.price_cents)} / ${UNIT[p.unit]}`))), ...(list.length ? [] : [h('p.empty', 'No products match.')]));
+    tiles.replaceChildren(...list.map(p => h('button.tile', { type: 'button', class: p.price_cents === null && !p.open_price ? 'off' : '', onclick: () => add(p) }, h('strong', p.name), h('span', p.open_price ? (p.price_cents === null ? 'Quoted price' : `From ${rand(p.price_cents)}`) : p.price_cents === null ? 'No price set' : `${rand(p.price_cents)} / ${UNIT[p.unit]}`))), ...(list.length ? [] : [h('p.empty', 'No products match.')]));
   };
   search.oninput = draw;
   search.onkeydown = e => { if (e.key !== 'Enter') return; const c = search.value.trim(), p = state.cat.products.find(p => p.barcode && p.barcode === c); if (p) { add(p); search.value = ''; draw(); } };
@@ -51,7 +51,7 @@ export function posView() {
   }
   const pickCounter = p => new Promise(ok => { let r = null; const d = dialog(`Which machine printed this?`, h('div.choices', p.counters.map(c => h('button', { type: 'button', onclick: () => { r = c; d.close(); } }, h('strong', c.machine), h('span', c.counter)))), { onclose: () => ok(r) }); });
   const measure = l => form(l.p.name, [
-    l.p.open_price && { k: 'description', label: 'What is it for?', req: false, value: l.description }, l.p.open_price && { k: 'unit', label: `Price per ${UNIT[l.p.unit]}`, type: 'money', value: l.unit },
+    l.p.open_price && { k: 'description', label: 'What is it for?', req: false, value: l.description }, l.p.open_price && { k: 'unit', label: `Price per ${UNIT[l.p.unit]}`, type: 'money', value: l.unit ?? l.p.price_cents ?? undefined, help: l.p.price_cents === null ? 'A manager approves quoted prices.' : `At least ${rand(l.p.price_cents)}, unless a manager approves less.` },
     ...(l.p.unit === 'sqm' ? [{ k: 'w', label: 'Width (m)', type: 'num', half: true }, { k: 'ht', label: 'Height (m)', type: 'num', half: true }, { k: 'n', label: 'Copies', type: 'num', value: 1 }] : [{ k: 'qty', label: `Quantity (${UNIT[l.p.unit]})`, type: 'num', value: l.qty }])], async v => { const qty = l.p.unit === 'sqm' ? Math.round(v.w * v.ht * v.n * 1000) / 1000 : v.qty; if (!(qty > 0)) throw new Error('Enter a quantity above zero'); return { qty, ...(l.p.open_price ? { unit: v.unit, description: v.description } : {}), ...(l.p.unit === 'sqm' ? { description: `${v.w} × ${v.ht} m × ${v.n}` } : {}) }; }, { ok: 'Add' });
 
   function drawCart() {
@@ -103,9 +103,9 @@ export function posView() {
       let s;
       try { s = await post('/sales', b); }
       catch (e) {
-        if (e.code === 'approval') { d.close(); const a = await approval({ type: 'discount', items: b.items, discount_cents: discount }, { intro: 'This discount is over your limit, so it needs approval.' }); if (a) { approvalId = a.id; toast('Approved. Take payment to finish.'); checkout(); } return; }
+        if (e.code === 'approval') { d.close(); const a = await approval({ type: 'discount', items: b.items, discount_cents: discount }, { intro: 'This price or discount needs approval from a manager or the owner.' }); if (a) { approvalId = a.id; toast('Approved. Take payment to finish.'); checkout(); } return; }
         if (e.code !== 'offline') throw e;
-        if (discount || on_account || customer || cart.some(l => l.unit !== null && !l.p.open_price) || payments.some(p => !['cash', 'card'].includes(p.method))) throw new Error('You are offline. Only standard-price cash and card sales can be recorded until the connection returns.');
+        if (discount || on_account || customer || cart.some(l => l.unit !== null) || payments.some(p => !['cash', 'card'].includes(p.method))) throw new Error('You are offline. Only standard-price cash and card sales can be recorded until the connection returns.');
         const no = `OFF-${ref.slice(0, 6).toUpperCase()}`;
         saveQueue([...queue(), { body: { ...b, items: cart.map(l => ({ product_id: l.p.id, qty: l.qty, counter_id: l.counter?.counter_id, description: l.description, unit_cents: unit(l) })), offline: true, offline_no: no, occurred_at: new Date().toISOString(), session_id: state.me.session.id, offline_user_id: state.me.id }, total: due }]);
         s = { offline: true, sale_no: no, occurred_at: new Date().toISOString(), user_name: state.me.name, items: cart.map(l => ({ name: l.p.name, qty: l.qty, unit: l.p.unit, unit_cents: unit(l), line_cents: lineTotal(l) })), subtotal_cents: sub(), discount_cents: 0, total_cents: due, vat_cents: 0, vat_rate: 0, payments, balance_cents: 0, pay_status: 'paid' };

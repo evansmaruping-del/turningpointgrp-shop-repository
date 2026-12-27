@@ -219,6 +219,15 @@ test('removing an employee ends their access; the last owner cannot be removed',
 test('POPIA removal erases details but keeps the sales', async () => {
   const c = (await S.mgr.ok('POST', '/customers', { name: 'Erase Me', phone: '0831112222', consent: true })).id; assert.equal((await S.mgr.post(`/customers/${c}/anonymise`)).s, 403); await S.owner.ok('POST', `/customers/${c}/anonymise`); assert.equal(db.prepare('SELECT phone FROM customers WHERE id=?').get(c).phone, null); assert.equal(db.prepare("SELECT COUNT(*) n FROM audit_log WHERE data LIKE '%Erase Me%' OR data LIKE '%0831112222%'").get().n, 0);
 });
+test('"From" prices have a minimum, and cashiers need approval for quoted prices', async () => {
+  const cat = db.prepare("SELECT id FROM categories WHERE name='Other'").get().id, add = (name, price_cents) => S.owner.ok('POST', '/ref/products', { category_id: cat, name, unit: 'item', price_cents, open_price: true, active: true });
+  const from = (await add('Test from', 3500)).id, quote = (await add('Test quote', null)).id;
+  const sell = (who, id, cents, x = {}) => S[who].post('/sales', { client_ref: ref(), items: [{ product_id: id, qty: 1, unit_cents: cents }], payments: [{ method: 'cash', amount_cents: cents }], ...x });
+  assert.equal((await sell('cash1', from, 3500)).s, 200); assert.equal((await sell('cash1', from, 5000)).s, 200); assert.equal((await sell('cash1', from, 3400)).b.code, 'approval');
+  assert.equal((await sell('cash1', quote, 100)).b.code, 'approval'); assert.equal((await sell('mgr', quote, 90000)).s, 200);
+  const a = await S.cash1.ok('POST', '/approvals', { type: 'discount', items: [{ product_id: quote, qty: 1, unit_cents: 20000 }], discount_cents: 0, reason: 'Quoted by phone' }); assert.match(a.summary, /quoted R/); await S.mgr.ok('POST', `/approvals/${a.id}/decide`, { approve: true });
+  assert.equal((await sell('cash1', quote, 19000, { approval_id: a.id })).s, 403); assert.equal((await sell('cash1', quote, 20000, { approval_id: a.id })).s, 200);
+});
 test('audit trail: intact, and tampering is detected; backup can be restored', async () => {
   const v = await S.owner.ok('GET', '/audit/verify'); assert.equal(v.ok, true); assert.ok(v.checked > 80);
   const { file } = await S.owner.ok('POST', '/backup'), b = new Database(path.join(dir, 'bk', file)); assert.equal(b.pragma('integrity_check', { simple: true }), 'ok'); assert.equal(b.prepare('SELECT COUNT(*) n FROM sales').get().n, db.prepare('SELECT COUNT(*) n FROM sales').get().n); b.close();
@@ -229,9 +238,12 @@ test('photo text comparison', () => { assert.equal(compare('TOTAL 184 212', 1842
 test('the shop machines are set up once, and one photo may cover one machine only', async () => {
   const d = fs.mkdtempSync(path.join(os.tmpdir(), 'tp-shop-')), f = path.join(d, 't.db'); let x = openDb(f, true); x.close(); x = openDb(f, true);
   assert.deepEqual(x.prepare('SELECT make_model m FROM machines ORDER BY id').all().map(x => x.m), ['HP LaserJet MFP E72535', 'HP LaserJet MFP M631']);
-  assert.equal(x.prepare('SELECT COUNT(*) n FROM products WHERE price_cents IS NOT NULL').get().n, 150);
+  assert.equal(x.prepare('SELECT COUNT(*) n FROM products WHERE price_cents IS NOT NULL').get().n, 183);
+  const q = n => x.prepare('SELECT price_cents c, open_price o, active a, (SELECT COUNT(*) FROM product_counters WHERE product_id=p.id) m FROM products p WHERE name=?').get(n);
+  for (const [n, want] of Object.entries({ 'Black & white copy A4': [300, 0, 1, 2], 'ID copy – black & white': [500, 0, 1, 2], 'Document scanning': [1500, 0, 1, 2], 'Document binding': [3500, 1, 1, 0], 'DTF A3': [10000, 0, 1, 0], 'Vehicle branding and wrapping': [null, 1, 1, 0], 'Black & white print A3': [null, 0, 1, 1] })) assert.deepEqual(Object.values(q(n)), want, n);
+  assert.equal(x.prepare('SELECT COUNT(*) n FROM (SELECT 1 FROM products WHERE active=1 GROUP BY lower(name) HAVING COUNT(*)>1)').get().n, 0, 'no product twice');
   assert.equal(x.prepare("SELECT t.price_cents c FROM price_tiers t JOIN products p ON p.id=t.product_id WHERE p.name='Round Neck' AND min_qty=10").get().c, 26000);
-  assert.equal(x.prepare('SELECT COUNT(*) n FROM counters').get().n, 8); assert.equal(x.prepare('SELECT COUNT(*) n FROM product_counters WHERE units_per_qty=1').get().n, 8); x.close();
+  assert.equal(x.prepare('SELECT COUNT(*) n FROM counters').get().n, 8); assert.equal(x.prepare('SELECT COUNT(*) n FROM product_counters WHERE units_per_qty=1').get().n, 14); x.close();
   const ctx = createApp({ dataDir: d, dbFile: f, uploadDir: path.join(d, 'u'), backupDir: path.join(d, 'b'), publicUrl: 'http://x', ocr: false, shopMachines: true, auditKey: 'k' }), db2 = ctx.db;
   const u = { id: Number(db2.prepare("INSERT INTO users(branch_id,username,name,role,pass_hash,created_at) VALUES(1,'o','O','owner','x','2026')").run().lastInsertRowid), branch_id: 1, role: 'owner', name: 'O' };
   const file = n => Number(db2.prepare("INSERT INTO files(token,name,mime,size,sha256,purpose,user_id,created_at) VALUES(?,?,'image/jpeg',1,?,'reading',?,'2026')").run('t' + n, 'p', 'h' + n, u.id).lastInsertRowid), a = file(1), b = file(2);

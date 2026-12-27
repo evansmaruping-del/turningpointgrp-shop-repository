@@ -153,18 +153,34 @@ function seedBase(db) {
   Object.entries(cats).forEach(([n, ps], i) => { const id = c.run(n, i).lastInsertRowid; for (const [name, unit, q] of ps) p.run(id, name, unit, q); });
 }
 
-// The 154 products on shop.turningpointgrp.co.za, read on 27 December 2026. The website's "From 10" items are quantity prices here.
+const readJson = f => JSON.parse(fs.readFileSync(new URL(f, import.meta.url), 'utf8'));
+
+// shop-prices.json is the counter price list (rand). shop-catalogue.json holds the other products of shop.turningpointgrp.co.za (cents).
+// Where both had the same product, only the counter price list entry is kept, so the till never offers two prices for one thing.
 function seedShop(db) {
-  const cats = JSON.parse(fs.readFileSync(new URL('./shop-catalogue.json', import.meta.url), 'utf8'));
-  Object.entries(cats).forEach(([cat, items], i) => {
-    const c = db.prepare('INSERT INTO categories(name,sort) VALUES(?,?)').run(cat, 20 + i).lastInsertRowid;
+  db.prepare("UPDATE categories SET name='DTF, UV-DTF & vinyl' WHERE name='Production printing'").run();
+  const category = (name, sort) => db.prepare('SELECT id FROM categories WHERE name=?').get(name)?.id ?? db.prepare('INSERT INTO categories(name,sort) VALUES(?,?)').run(name, sort).lastInsertRowid;
+  Object.entries(readJson('./shop-prices.json')).forEach(([cat, items], i) => {
+    const c = category(cat, i);
+    for (const x of items) {
+      // "minimum" is a "From" price; no price means every job is quoted. Both are entered at the till.
+      const cents = x.price === null ? null : x.price * 100, open = x.minimum || x.price === null ? 1 : 0;
+      const old = db.prepare('SELECT id FROM products WHERE name=?').get(x.was ?? x.name)?.id;
+      const id = old ?? db.prepare('INSERT INTO products(category_id,name,quick) VALUES(?,?,?)').run(c, x.name, x.quick ?? 0).lastInsertRowid;
+      db.prepare('UPDATE products SET category_id=?,name=?,unit=?,price_cents=?,open_price=?,barcode=? WHERE id=?').run(c, x.name, x.unit, cents, open, x.code ?? null, id);
+      if (x.machines_of) db.prepare('INSERT INTO product_counters SELECT ?,counter_id,units_per_qty FROM product_counters WHERE product_id=(SELECT id FROM products WHERE name=?)').run(id, x.machines_of);
+    }
+  });
+  Object.entries(readJson('./shop-catalogue.json')).forEach(([cat, items], i) => {
+    const c = category(cat, 20 + i);
     for (const [name, unit, cents, code, tiers = []] of items) {
       const p = db.prepare('INSERT INTO products(category_id,name,unit,price_cents,barcode) VALUES(?,?,?,?,?)').run(c, name, unit, cents, code).lastInsertRowid;
       for (const [min, t] of tiers) db.prepare('INSERT INTO price_tiers VALUES(?,?,?)').run(p, min, t);
     }
   });
-  // Unpriced placeholders that the website products replace.
-  db.prepare("UPDATE products SET active=0 WHERE price_cents IS NULL AND name IN ('Business cards','Flyers','Posters')").run();
+  // Hide the unpriced placeholders the lists replace. A3 printing stays: the HP does it, but it still needs a price.
+  db.prepare("UPDATE products SET active=0 WHERE price_cents IS NULL AND open_price=0 AND name<>'Black & white print A3'").run();
+  db.prepare('UPDATE categories SET active=0 WHERE id NOT IN (SELECT category_id FROM products WHERE active=1)').run();
 }
 
 // Serial numbers are left out because this repository is public: add them under Machines.
