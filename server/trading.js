@@ -15,11 +15,22 @@ export function tradingModule(ctx) {
     const used = db.prepare('SELECT r.session_id FROM readings r JOIN files f ON f.id=r.photo_id JOIN counters c ON c.id=r.counter_id WHERE f.sha256=? AND r.superseded_by IS NULL AND NOT (r.session_id=? AND r.phase=? AND c.machine_id=?) LIMIT 1').get(f.sha256, round.session, round.phase, round.machine);
     return { ...f, reused: used };
   }
+  // The last closing reading of a counter, when it is to be used as the next opening.
+  const carried = (cid, sid) => ctx.set('carry_readings') ? db.prepare("SELECT r.*, s.biz_date FROM readings r JOIN trading_sessions s ON s.id=r.session_id WHERE counter_id=? AND phase='close' AND superseded_by IS NULL AND session_id<? ORDER BY session_id DESC LIMIT 1").get(cid, sid) : undefined;
+  // What the opening report still needs: counters without an earlier closing, such as on the first day or for a new machine.
+  function openingNeeds(branch) {
+    const all = counters(branch), last = all.map(c => carried(c.id, Number.MAX_SAFE_INTEGER));
+    return { counters: all.filter((c, i) => !last[i]), carried: { count: last.filter(Boolean).length, date: last.filter(Boolean).map(x => x.biz_date).sort().at(-1) ?? null } };
+  }
   function takeReadings(user, session, list, phase) {
     const need = phase === 'open' ? counters(session.branch_id) : live(session.id, 'open').map(o => ({ ...db.prepare('SELECT c.*, m.name machine FROM counters c JOIN machines m ON m.id=c.machine_id WHERE c.id=?').get(o.counter_id), opened: o.value }));
     const given = new Map(v.arr(list ?? [], 'Readings').map(r => [r.counter_id, r]));
     for (const c of need) {
-      const label = `${c.machine} – ${c.name}`, r = given.get(c.id);
+      const label = `${c.machine} – ${c.name}`, r = given.get(c.id), last = phase === 'open' && carried(c.id, session.id);
+      if (last) {
+        db.prepare("INSERT INTO readings(session_id,counter_id,phase,value,photo_id,note,user_id,created_at,prev_value,ocr_status) VALUES(?,?,'open',?,?,?,?,?,?,'carried over')").run(session.id, c.id, last.value, last.photo_id, `From the closing report of ${last.biz_date}`, last.user_id, now(), last.value);
+        continue;
+      }
       if (!r) fail(`Enter the reading for ${label}`);
       const value = v.num(r.value, `Reading for ${label}`, { max: 1e12 });
       const f = photo(user, r.photo_id, ctx.set('require_photos'), label, { session: session.id, phase, machine: c.machine_id }), note = v.str(r.note, 'Note', { opt: true });
@@ -42,7 +53,7 @@ export function tradingModule(ctx) {
       const s = db.prepare('SELECT * FROM trading_sessions WHERE id=?').get(id);
       takeReadings(user, s, b.readings, 'open');
       if (last) { const left = last.counted_cents - (last.banked_cents || 0); if (left !== float) ctx.raise({ type: 'float_mismatch', severity: 'warning', branch_id: user.branch_id, title: `Opening float differs from cash left at closing by ${rand(float - left)}`, detail: `Left in the till: ${rand(left)}. Opening float: ${rand(float)}.`, ref_type: 'session', ref_id: id, user_id: user.id }); }
-      ctx.audit(user, 'session.open', 'session', id, { float, counters: b.readings?.length ?? 0 }, ip);
+      ctx.audit(user, 'session.open', 'session', id, { float, counters: b.readings?.length ?? 0, carried_over: db.prepare("SELECT COUNT(*) n FROM readings WHERE session_id=? AND ocr_status='carried over'").get(id).n }, ip);
       return { id };
     });
   }
@@ -152,9 +163,26 @@ export function tradingModule(ctx) {
       if (r.superseded_by) fail('This reading was already corrected');
       if (r.sstatus === 'approved') fail('This report is approved and locked');
       const value = v.num(b.value, 'Reading', { max: 1e12 }), note = v.str(b.note, 'Reason for the correction', { min: 5 });
-      db.prepare('UPDATE readings SET superseded_by=? WHERE id=?').run(r.id, r.id);
-      const id = db.prepare('INSERT INTO readings(session_id,counter_id,phase,value,photo_id,note,user_id,created_at,prev_value,ocr_status,ocr_text,verified_by,verified_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)').run(r.session_id, r.counter_id, r.phase, value, r.photo_id, `Corrected from ${r.value}: ${note}`, user.id, now(), r.prev_value, 'corrected', r.ocr_text, user.id, now()).lastInsertRowid;
-      db.prepare('UPDATE readings SET superseded_by=? WHERE id=?').run(id, r.id);
+      const replace = (r, prev, status, note) => {
+        db.prepare('UPDATE readings SET superseded_by=? WHERE id=?').run(r.id, r.id);
+        const id = db.prepare('INSERT INTO readings(session_id,counter_id,phase,value,photo_id,note,user_id,created_at,prev_value,ocr_status,ocr_text,verified_by,verified_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)').run(r.session_id, r.counter_id, r.phase, value, r.photo_id, `Corrected from ${r.value}: ${note}`, user.id, now(), prev, status, r.ocr_text, user.id, now()).lastInsertRowid;
+        db.prepare('UPDATE readings SET superseded_by=? WHERE id=?').run(id, r.id); return id;
+      };
+      const label = () => { const c = db.prepare('SELECT c.name, m.name machine FROM counters c JOIN machines m ON m.id=c.machine_id WHERE c.id=?').get(r.counter_id); return `${c.machine} – ${c.name}`; };
+      if (r.phase === 'open' && r.ocr_status === 'carried over') {
+        // Changing only the opening would hide the difference between the two days.
+        const from = db.prepare("SELECT s.biz_date, s.status FROM readings x JOIN trading_sessions s ON s.id=x.session_id WHERE x.counter_id=? AND x.phase='close' AND x.superseded_by IS NULL AND x.session_id<? ORDER BY x.session_id DESC LIMIT 1").get(r.counter_id, r.session_id);
+        if (from.status !== 'approved') fail(`This reading comes from the closing report of ${from.biz_date}. Correct it there and this one follows.`);
+        ctx.raise({ type: 'afterhours_usage', severity: 'high', branch_id: r.branch_id, title: `${label()}: opening no longer matches the last closing`, detail: `Closing of ${from.biz_date} (locked): ${r.value}. Opening corrected to ${value} by ${user.name}: ${note}`, ref_type: 'session', ref_id: r.session_id, user_id: user.id });
+      }
+      if (r.phase === 'close') {
+        const next = db.prepare("SELECT r.*, s.status sstatus, s.biz_date FROM readings r JOIN trading_sessions s ON s.id=r.session_id WHERE r.counter_id=? AND r.phase='open' AND r.superseded_by IS NULL AND r.session_id>? ORDER BY r.session_id LIMIT 1").get(r.counter_id, r.session_id);
+        if (next?.ocr_status === 'carried over') {
+          if (next.sstatus === 'approved') fail(`The report of ${next.biz_date} started from this reading and is already locked.`);
+          const nid = replace(next, value, 'carried over', note); ctx.audit(user, 'reading.correct', 'reading', nid, { from: next.value, to: value, phase: 'open', session: next.session_id, note, follows: r.id }, ip);
+        }
+      }
+      const id = replace(r, r.prev_value, 'corrected', note);
       ctx.audit(user, 'reading.correct', 'reading', id, { from: r.value, to: value, phase: r.phase, session: r.session_id, note }, ip);
     });
   }
@@ -194,5 +222,5 @@ export function tradingModule(ctx) {
       ctx.sales.pattern(user, 'drawer', "SELECT COUNT(*) n FROM drawer_events WHERE user_id=? AND substr(datetime(created_at,'+2 hours'),1,10)=?", 'flag_drawer', 'no-sale drawer openings');
     });
   }
-  return { counters, open, close, recon, view, approve, correct, verifyReading, logProduction, drawer };
+  return { openingNeeds, counters, open, close, recon, view, approve, correct, verifyReading, logProduction, drawer };
 }

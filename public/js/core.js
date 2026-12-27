@@ -108,9 +108,9 @@ export async function upload(file, purpose) {
   }
   return api(`/files?purpose=${purpose}&name=${encodeURIComponent(name)}`, { method: 'POST', raw: blob });
 }
-export function photoInput(label, purpose, onid) {
-  const st = h('span.pstate', 'No photo'), i = h('input', { type: 'file', accept: 'image/*,application/pdf', 'aria-label': label, onchange: async () => { const f = i.files[0]; if (!f) return; st.textContent = 'Uploading…'; try { const r = await upload(f, purpose); onid(r.id); st.textContent = '✓ Photo added'; st.className = 'pstate ok'; } catch (e) { onid(null); st.textContent = e.message; st.className = 'pstate bad'; } } });
-  return h('label.photo', h('span.btnlike', 'Add photo'), i, st);
+export function photoInput(label, purpose, onid, text = 'Add photo') {
+  const st = h('span.pstate', text === 'Other photo' ? '' : 'No photo'), i = h('input', { type: 'file', accept: 'image/*,application/pdf', 'aria-label': label, onchange: async () => { const f = i.files[0]; if (!f) return; st.textContent = 'Uploading…'; try { const r = await upload(f, purpose); onid(r.id, f); st.textContent = '✓ Photo added'; st.className = 'pstate ok'; } catch (e) { onid(null); st.textContent = e.message; st.className = 'pstate bad'; } } });
+  return h('label.photo', h('span.btnlike', text), i, st);
 }
 
 // ---- Approvals: ask remotely, or let a manager authorise at this screen.

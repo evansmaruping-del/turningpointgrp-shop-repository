@@ -181,6 +181,7 @@ test('corrections keep the original; approved reports are locked for everyone', 
   assert.throws(() => db.exec(`UPDATE trading_sessions SET approve_note='x' WHERE id=${S.sess}`), /locked/);
 });
 test('next opening catches after-hours printing, a wrong float and a reused photo', async () => {
+  await S.owner.ok('PUT', '/settings', { carry_readings: false }); // the shop reads its machines at opening too
   const c = S.cash1, r = await reads(c, { [S.bw]: 1129, [S.dtf]: 52.5 });
   const old = png('test-ref-1'), dup = fs.readFileSync(path.join(dir, 'up', db.prepare('SELECT f.token FROM readings r JOIN files f ON f.id=r.photo_id ORDER BY r.id').get().token)); r[1].photo_id = (await c.req('POST', '/files?purpose=reading&name=b.png', dup)).b.id;
   S.sess2 = (await c.ok('POST', '/session/open', { float_cents: 45000, readings: r })).id;
@@ -275,4 +276,24 @@ test('no machine is chosen: machines that do the same work are checked together'
   assert.deepEqual([print.usage, print.billable, print.flag], [5, 5, false], 'copies and prints are never mixed');
   assert.equal(r.machines.filter(m => m.flag).length, 1); assert.equal(r.machines.length, 10); assert.equal(r.machines.flatMap(m => m.members).length, 13);
   assert.match(x.prepare("SELECT detail FROM exceptions WHERE type='machine_variance'").get().detail, /M631 \(A4\): 39/); x.close();
+});
+
+test('closing readings become the next opening, and overnight prints and corrections carry through', () => {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'tp-carry-')), ctx = createApp({ dataDir: d, dbFile: path.join(d, 't.db'), uploadDir: path.join(d, 'u'), backupDir: path.join(d, 'b'), publicUrl: 'http://x', ocr: false, shopMachines: true, auditKey: 'k' }), x = ctx.db, T = ctx.trading;
+  const user = (n, role) => ({ id: Number(x.prepare("INSERT INTO users(branch_id,username,name,role,pass_hash,created_at) VALUES(1,?,?,?,'x','2026')").run(n, n, role).lastInsertRowid), branch_id: 1, role, name: n }), u = user('closer', 'cashier'), u2 = user('opener', 'cashier'), o = user('boss', 'owner');
+  const photo = n => Number(x.prepare("INSERT INTO files(token,name,mime,size,sha256,purpose,user_id,created_at) VALUES(?,?,'image/jpeg',1,?,'reading',?,'2026')").run('t' + n, 'p', 'h' + n, u.id).lastInsertRowid);
+  const cs = T.counters(1), all = (v, day) => cs.map(c => ({ counter_id: c.id, value: v, photo_id: photo(`${day}-${c.machine_id}-${c.id}`) })), n = t => x.prepare('SELECT COUNT(*) n FROM exceptions WHERE type=?').get(t).n;
+  const close = (v, day) => T.close(u, { session_id: ctx.session(1).id, counted_cents: 0, count_detail: {}, banked_cents: 0, declared: true, readings: all(v, day) });
+  assert.equal(T.openingNeeds(1).counters.length, 13); assert.throws(() => T.open(u, { float_cents: 0 }), /Enter the reading/, 'the first day needs readings');
+  T.open(u, { float_cents: 0, readings: all(100, 'a') }); const s1 = ctx.session(1).id;
+  assert.throws(() => T.close(u, { session_id: s1, counted_cents: 0, banked_cents: 0, declared: true, readings: all(150, 'x').map(({ photo_id, ...r }) => r) }), /Add a photo/); close(150, 'b');
+  assert.deepEqual([T.openingNeeds(1).counters.length, T.openingNeeds(1).carried.count], [0, 13]);
+  T.open(u2, { float_cents: 0, readings: all(999, 'c') }); const s2 = ctx.session(1).id, live = (s, ph) => x.prepare('SELECT * FROM readings WHERE session_id=? AND phase=? AND counter_id=? AND superseded_by IS NULL').get(s, ph, cs[0].id);
+  assert.deepEqual([live(s2, 'open').value, live(s2, 'open').photo_id, live(s2, 'open').user_id], [150, live(s1, 'close').photo_id, u.id], 'typed openings cannot replace the closing');
+  assert.equal(n('afterhours_usage') + n('photo_reused'), 0);
+  assert.throws(() => T.correct(o, live(s2, 'open').id, { value: 160, note: 'hide some prints' }), /closing report/);
+  T.correct(o, live(s1, 'close').id, { value: 145, note: 'misread the last digit' }); assert.deepEqual([live(s1, 'close').value, live(s2, 'open').value], [145, 145]);
+  close(170, 'd'); assert.equal(T.recon(s2).machines.flatMap(m => m.members).find(m => m.counter_id === cs[0].id).usage, 25, 'everything since the last closing is counted, overnight included');
+  T.approve(o, s1, { note: 'checked' }); assert.equal(n('afterhours_usage'), 0); T.correct(o, live(s2, 'open').id, { value: 146, note: 'closing was misread' }); assert.equal(n('afterhours_usage'), 1, 'a gap between two days is always reported');
+  T.approve(o, s2, { note: 'checked' }); assert.throws(() => T.correct(o, live(s2, 'close').id, { value: 1, note: 'tamper' }), /locked/); x.close();
 });

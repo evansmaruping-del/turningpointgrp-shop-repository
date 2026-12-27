@@ -2,21 +2,31 @@ import { UNIT, api, approval, badge, btn, busy, can, day, dialog, fields, form, 
 import { dl, queue } from './pos.js';
 
 const photosReq = () => state.cat.rules.require_photos;
+// Photos first, one step per machine. The numbers are typed afterwards, with the photo on screen to read from.
 function readingRows(counters, phase) {
-  const got = {}, box = {}, from = {};
-  // One photo often shows several counters of a machine: use it for the others until they get their own.
-  const setPhoto = (c, id) => { got[c.id].photo_id = id; from[c.id] = c.id; if (id) for (const o of counters) if (o.id !== c.id && o.machine_id === c.machine_id && (!from[o.id] || from[o.id] === c.id)) { got[o.id].photo_id = id; from[o.id] = c.id; const s = box[o.id].querySelector('.pstate'); s.textContent = '✓ Same photo'; s.className = 'pstate ok'; } };
-  const rows = counters.map(c => { got[c.id] = { counter_id: c.id, value: null, photo_id: null, note: null }; return h('div.reading', h('div.rname', h('strong', c.machine), h('span', c.name)), h('div.field', h('label', { for: 'r' + c.id }, `${phase} reading (${UNIT[c.unit] || c.unit})`), h('input', { id: 'r' + c.id, inputmode: 'decimal', autocomplete: 'off' })), box[c.id] = photoInput(`Photo of ${c.machine} ${c.name}`, 'reading', id => setPhoto(c, id)), h('div.field', h('label', { for: 'n' + c.id }, 'Note', h('em', ' optional')), h('input', { id: 'n' + c.id }))); });
-  const read = root => counters.map(c => { const g = got[c.id], i = root.querySelector('#r' + c.id); try { g.value = parseNum(i.value); } catch (e) { i.focus(); throw new Error(`${c.machine} – ${c.name}: ${e.message}`); } if (g.value === null) { i.focus(); throw new Error(`Enter the reading for ${c.machine} – ${c.name}`); } if (photosReq() && !g.photo_id) throw new Error(`Add a photo for ${c.machine} – ${c.name}`); g.note = root.querySelector('#n' + c.id).value.trim() || null; return { ...g }; });
-  return { rows, read };
+  const got = Object.fromEntries(counters.map(c => [c.id, { counter_id: c.id, value: null, photo_id: null, note: null }])), own = new Set(), state1 = {};
+  const machines = [...Map.groupBy(counters, c => c.machine_id).values()], missing = () => photosReq() ? machines.filter(cs => cs.some(c => !got[c.id].photo_id)) : [];
+  const wait = h('p.callout'), list = h('div'), step2 = h('div', wait, list);
+  const check = () => { const m = missing(); wait.hidden = !m.length; wait.textContent = `Upload the photos first. Still needed: ${m.map(cs => cs[0].machine).join(', ')}.`; list.hidden = m.length > 0; };
+  const mark = c => { state1[c.id].textContent = !got[c.id].photo_id ? 'No photo' : own.has(c.id) ? '✓ Own photo' : '✓ Machine photo'; state1[c.id].className = got[c.id].photo_id ? 'pstate ok' : 'pstate'; };
+  const shot = f => f?.type.startsWith('image/') ? h('a', { href: URL.createObjectURL(f), target: '_blank' }, h('img.shot', { src: URL.createObjectURL(f), alt: 'Photo just uploaded' })) : '';
+  const photos = machines.map(cs => { const view = h('div.shots'), n = cs[0].machine; return h('div.mphoto', h('div.rname', h('strong', n), h('span', `Show: ${cs.map(c => c.name).join(', ')}`)), photoInput(`Photo of ${n}`, 'reading', (id, f) => { for (const c of cs) if (!own.has(c.id)) { got[c.id].photo_id = id; mark(c); } thumbs[cs[0].machine_id].replaceChildren(shot(f)); view.replaceChildren(shot(f)); check(); }, 'Upload photo'), view); });
+  const thumbs = Object.fromEntries(machines.map(cs => [cs[0].machine_id, h('div.shots')]));
+  const rows = machines.map(cs => h('div.mread', h('div.mhead', h('h3', cs[0].machine), thumbs[cs[0].machine_id]), cs.map(c => {
+    state1[c.id] = h('span.pstate', 'No photo');
+    return h('div.reading', h('div.rname', h('strong', c.name), state1[c.id]), h('div.field', h('label', { for: 'r' + c.id }, `${phase} reading (${UNIT[c.unit] || c.unit})`), h('input', { id: 'r' + c.id, inputmode: 'decimal', autocomplete: 'off' })), photoInput(`Another photo for ${c.machine} ${c.name}`, 'reading', id => { if (id) { own.add(c.id); got[c.id].photo_id = id; } mark(c); check(); }, 'Other photo'), h('div.field', h('label', { for: 'n' + c.id }, 'Note', h('em', ' optional')), h('input', { id: 'n' + c.id })));
+  })));
+  list.append(...rows); check();
+  const read = root => { if (missing().length) { wait.scrollIntoView({ block: 'center' }); throw new Error(wait.textContent); } return counters.map(c => { const g = got[c.id], i = root.querySelector('#r' + c.id); try { g.value = parseNum(i.value); } catch (e) { i.focus(); throw new Error(`${c.machine} – ${c.name}: ${e.message}`); } if (g.value === null) { i.focus(); throw new Error(`Enter the reading for ${c.machine} – ${c.name}`); } g.note = root.querySelector('#n' + c.id).value.trim() || null; return { ...g }; }); };
+  return { photos, step2, read, none: !counters.length };
 }
 
 export async function tillView(_, __, reload) {
-  const { session, counters, pending } = await api('/session'), past = await api('/sessions');
+  const { session, counters, carried, pending } = await api('/session'), past = await api('/sessions');
   const list = h('div.panel', h('h2', can('report') ? 'Daily reports' : 'Your closing reports'), table([{ t: 'Date', v: s => day(s.biz_date) }, { t: 'Status', v: s => badge(words(s.status), { approved: 'ok', closed: 'warn' }[s.status]) }, { t: 'Closed by', v: s => s.closed_name || '' }, ...(can('report') ? [{ t: 'Revenue', r: 1, v: s => rand(s.revenue) }] : []), { t: 'Cash difference', r: 1, v: s => s.status === 'open' ? '–' : diff(s.cash_variance) }, { t: 'Machines', v: s => s.status === 'open' ? '' : s.machine_flags ? badge(`${s.machine_flags} to investigate`, 'bad') : badge('Balanced', 'ok') }], past, { onrow: s => location.hash = '#/session/' + s.id }));
   if (!session) {
     const f = fields([{ k: 'float_cents', label: 'Cash in the till now (opening float)', type: 'money' }]), r = readingRows(counters, 'Opening'), b = h('button', { type: 'submit' }, 'Open the shop');
-    const el = h('form.panel', { novalidate: true, onsubmit: e => { e.preventDefault(); busy(b, async () => { await post('/session/open', { ...f.read(), readings: r.read(el) }); toast('The shop is open'); await reload(true); location.hash = '#/pos'; }); } }, h('h2', 'Opening report'), h('p', 'Count the cash and read every machine before the first sale.'), f.nodes, counters.length ? r.rows : h('p.hint', 'No machines are registered yet, so printing cannot be reconciled. ', can('machine') && link('Register machines', '#/machines')), h('div.actions', b));
+    const el = h('form.panel', { novalidate: true, onsubmit: e => { e.preventDefault(); busy(b, async () => { await post('/session/open', { ...f.read(), readings: r.read(el) }); toast('The shop is open'); await reload(true); location.hash = '#/pos'; }); } }, h('h2', 'Opening report'), h('p', counters.length ? 'Count the cash and read the machines below before the first sale.' : 'Count the cash, then open the shop.'), f.nodes, carried.count > 0 && h('p.okline', badge('Machines ready', 'ok'), ` ${carried.count} opening readings come from the closing report of ${day(carried.date)}.`, counters.length > 0 && ' Only the machines below still need a first reading.'), counters.length ? [h('h3', '1. Upload a photo of every machine'), r.photos, h('h3', '2. Type the readings'), r.step2] : !carried.count && h('p.hint', 'No machines are registered yet, so printing cannot be reconciled. ', can('machine') && link('Register machines', '#/machines')), h('div.actions', b));
     return page('Till', el, list);
   }
   return page('Till', h('div.panel', h('h2', `Open since ${when(session.opened_at)}`), h('p', `Opened by ${session.opened_by}.`), session.biz_date < state.me.today && h('p.callout', `This session is from ${day(session.biz_date)}. Close it before trading today.`),
@@ -42,7 +52,7 @@ export async function closeView(_, __, reload) {
     const x = await post('/session/close', { session_id: session.id, counted_cents: sum(), count_detail: Object.fromEntries(den.map(d => [d, Number(cnt[d].value) || 0])), ...v, readings: r.read(el) });
     toast('Closing report submitted'); await reload(true); location.hash = '#/session/' + x.id; }); } },
     pending > 0 && h('p.callout', `${pending} request(s) are still waiting for approval. Ask a manager to decide them first, or they may show up as differences.`),
-    h('div.panel', h('h2', '1. Count the cash'), h('p', 'Count everything in the till, including the float. The expected amount is shown after you submit.'), count, h('p.due', h('span', 'Cash counted'), tot)), h('div.panel', h('h2', '2. Read every machine'), r.rows.length ? r.rows : h('p.hint', 'No machine had an opening reading today.')), h('div.panel', h('h2', '3. Card total and declaration'), f.nodes, h('div.actions', link('Back', '#/till', 'button ghost'), b)));
+    h('div.panel', h('h2', '1. Upload a photo of every machine'), h('p', 'Stop printing first. These readings also become the opening of the next trading day.'), r.none ? h('p.hint', 'No machine had an opening reading today.') : r.photos), h('div.panel', h('h2', '2. Type the readings'), r.step2), h('div.panel', h('h2', '3. Count the cash'), h('p', 'Count everything in the till, including the float. The expected amount is shown after you submit.'), count, h('p.due', h('span', 'Cash counted'), tot)), h('div.panel', h('h2', '4. Card total and declaration'), f.nodes, h('div.actions', link('Back', '#/till', 'button ghost'), b)));
   return page('Closing report', el);
 }
 export const diff = c => c === null || c === undefined ? '–' : c === 0 ? badge('Balanced', 'ok') : h('span.neg', { class: c < 0 ? 'bad' : 'warn' }, `${rand(Math.abs(c))} ${c < 0 ? 'short' : 'over'}`);
