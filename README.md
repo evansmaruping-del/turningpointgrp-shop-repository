@@ -1,0 +1,1 @@
+# turningpointgrp-shop-repository
