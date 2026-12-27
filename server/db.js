@@ -131,7 +131,7 @@ export function openDb(file, shopMachines) {
   db.pragma('foreign_keys = ON');
   db.pragma('busy_timeout = 5000');
   db.exec(SCHEMA + triggers());
-  if (!db.prepare('SELECT 1 FROM branches').get()) { seedBase(db); if (shopMachines) { seedMachines(db); seedShop(db); } }
+  if (!db.prepare('SELECT 1 FROM branches').get()) { seedBase(db); if (shopMachines) { seedShop(db); seedMachines(db); } }
   return db;
 }
 
@@ -168,7 +168,6 @@ function seedShop(db) {
       const old = db.prepare('SELECT id FROM products WHERE name=?').get(x.was ?? x.name)?.id;
       const id = old ?? db.prepare('INSERT INTO products(category_id,name,quick) VALUES(?,?,?)').run(c, x.name, x.quick ?? 0).lastInsertRowid;
       db.prepare('UPDATE products SET category_id=?,name=?,unit=?,price_cents=?,open_price=?,barcode=? WHERE id=?').run(c, x.name, x.unit, cents, open, x.code ?? null, id);
-      if (x.machines_of) db.prepare('INSERT INTO product_counters SELECT ?,counter_id,units_per_qty FROM product_counters WHERE product_id=(SELECT id FROM products WHERE name=?)').run(id, x.machines_of);
     }
   });
   Object.entries(readJson('./shop-catalogue.json')).forEach(([cat, items], i) => {
@@ -183,19 +182,26 @@ function seedShop(db) {
   db.prepare('UPDATE categories SET active=0 WHERE id NOT IN (SELECT category_id FROM products WHERE active=1)').run();
 }
 
-// Serial numbers are left out because this repository is public: add them under Machines.
-// The two HP machines in the Florida shop, from photos of their Usage Page. Both print black only.
-// Each counter is one row of that page. The "Total" column counts an A3 side once, so every product moves its counter by 1.
+// The machines in the Florida shop. Serial numbers are left out because this repository is public: add them under Machines.
+// HP LaserJets: from photos of their Usage Page. Each counter is one row, and its "Total" column counts an A3 side once.
+// Inkjet and AM.CO.ZA machines: how the exact models show their totals still has to be checked in the shop.
+// Cut sheets use a share of the roll by area: A3 on 580 mm film is 0.297 x 0.42 / 0.58 = 0.215 m. Gaps between prints are extra.
 function seedMachines(db) {
+  const all = (units, ...names) => names.map(n => [n, units]), LF = 'AM.CO.ZA, XP600 heads';
   const list = [
-    ['HP E72535 (A3 and A4)', 'HP LaserJet MFP E72535', { 'Print A4': 'Black & white print A4', 'Print A3': 'Black & white print A3', 'Copy A4': 'Black & white copy A4', 'Copy A3': 'Black & white copy A3', 'Scans sent': 'Scan & email' }],
-    ['HP M631 (A4)', 'HP LaserJet MFP M631', { 'Print A4': 'Black & white print A4', 'Copy A4': 'Black & white copy A4', 'Scans sent': 'Scan & email' }],
+    ['HP E72535 (A3 and A4)', 'Black-and-white printer', 'HP LaserJet MFP E72535', 'page', { 'Print A4': all(1, 'Black & white print A4', 'Scan and print'), 'Print A3': all(1, 'Black & white print A3'), 'Copy A4': all(1, 'Black & white copy A4', 'ID copy, front and back – black & white'), 'Copy A3': all(1, 'Black & white copy A3'), 'Scans sent': all(1, 'Document scanning') }],
+    ['HP M631 (A4)', 'Black-and-white printer', 'HP LaserJet MFP M631', 'page', { 'Print A4': all(1, 'Black & white print A4', 'Scan and print'), 'Copy A4': all(1, 'Black & white copy A4', 'ID copy, front and back – black & white'), 'Scans sent': all(1, 'Document scanning') }],
+    ['HP colour inkjet', 'Colour printer', 'HP inkjet (model to be confirmed)', 'page', { 'Total pages': all(1, 'Colour copy A4', 'Colour print A4', 'ID copy, front and back – colour') }],
+    ['DTF printer 580 mm', 'DTF printer', LF, 'metre', { 'Metres printed': [...all(1, 'DTF per metre (580 mm)'), ['DTF A3', 0.215], ['DTF A4', 0.108], ['DTF A5', 0.054], ['DTF name print (25 × 8 cm)', 0.034], ['DTF A3 Both Sides', 0.43]] }],
+    ['UV-DTF printer 300 mm', 'UV-DTF printer', LF, 'metre', { 'Metres printed': [...all(1, 'UV-DTF per metre (300 mm)'), ['UV-DTF A4', 0.21]] }],
+    ['Eco-solvent printer 1.8 m', 'Eco-solvent printer', LF, 'metre', { 'Metres printed': all(1, 'Vinyl printing per metre') }],
+    ['Sublimation printer 1.6 m', 'Sublimation printer', LF, 'metre', { 'Metres printed': [] }],
   ];
-  for (const [name, model, counters] of list) {
-    const m = db.prepare("INSERT INTO machines(branch_id,name,type,make_model) VALUES(1,?,'Black-and-white printer',?)").run(name, model).lastInsertRowid;
-    for (const [counter, product] of Object.entries(counters)) {
-      const c = db.prepare("INSERT INTO counters(machine_id,name,unit) VALUES(?,?,'page')").run(m, counter).lastInsertRowid;
-      db.prepare('INSERT INTO product_counters SELECT id,?,1 FROM products WHERE name=?').run(c, product);
+  for (const [name, type, model, unit, counters] of list) {
+    const m = db.prepare('INSERT INTO machines(branch_id,name,type,make_model) VALUES(1,?,?,?)').run(name, type, model).lastInsertRowid;
+    for (const [counter, products] of Object.entries(counters)) {
+      const c = db.prepare('INSERT INTO counters(machine_id,name,unit) VALUES(?,?,?)').run(m, counter, unit).lastInsertRowid;
+      for (const [product, units] of products) if (!db.prepare('INSERT INTO product_counters SELECT id,?,? FROM products WHERE name=?').run(c, units, product).changes) throw new Error(`Unknown product: ${product}`);
     }
   }
 }

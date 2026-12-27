@@ -1,22 +1,21 @@
 {
   "Copies & printing": [
-    {"name": "Black & white copy A4", "unit": "page", "price": 3},
+    {"name": "Black & white copy A4", "unit": "page", "price": 5},
     {"name": "Colour copy A4", "unit": "page", "price": 7},
-    {"name": "Black & white print A4", "unit": "page", "price": 5},
-    {"name": "Colour print A4", "unit": "page", "price": 7},
+    {"name": "Black & white print A4", "unit": "page", "price": 7},
+    {"name": "Colour print A4", "unit": "page", "price": 10},
     {"name": "Black & white copy A3", "unit": "page", "price": 6},
     {"name": "Colour copy A3", "unit": "page", "price": 15},
-    {"name": "ID copy – black & white", "unit": "item", "price": 5, "machines_of": "Black & white copy A4", "quick": 1},
-    {"name": "ID copy – colour", "unit": "item", "price": 10},
-    {"name": "Certificate photocopy", "unit": "page", "price": 3, "machines_of": "Black & white copy A4"},
-    {"name": "Scan and print", "unit": "page", "price": 20, "machines_of": "Black & white print A4"}
+    {"name": "ID copy, front and back – black & white", "unit": "item", "price": 7, "quick": 1},
+    {"name": "ID copy, front and back – colour", "unit": "item", "price": 10},
+    {"name": "Scan and print", "unit": "page", "price": 20}
   ],
   "Office services": [
     {"name": "Document scanning", "unit": "page", "price": 15, "was": "Scan & email"},
     {"name": "Document typing", "unit": "page", "price": 30, "was": "Typing & editing"},
     {"name": "CV typing", "unit": "item", "price": 80},
     {"name": "Professional CV design", "unit": "item", "price": 150, "was": "CV design & printing"},
-    {"name": "Lamination A4", "unit": "sheet", "price": 20},
+    {"name": "Lamination A4", "unit": "sheet", "price": 30},
     {"name": "Lamination A3", "unit": "sheet", "price": 40},
     {"name": "ID card laminating", "unit": "item", "price": 10},
     {"name": "Document binding", "unit": "item", "price": 35, "was": "Binding", "minimum": 1},
@@ -33,22 +32,22 @@
     {"name": "DTF pocket-size print", "unit": "item", "price": 30, "code": "EMB07"},
     {"name": "DTF per metre (580 mm)", "unit": "metre", "price": 180, "was": "DTF print"},
     {"name": "UV-DTF A4", "unit": "item", "price": 150},
-    {"name": "UV-DTF per metre", "unit": "metre", "price": 350, "was": "UV-DTF print"},
+    {"name": "UV-DTF per metre (300 mm)", "unit": "metre", "price": 350, "was": "UV-DTF print"},
     {"name": "Vinyl printing per metre", "unit": "metre", "price": 300, "was": "Vinyl print", "code": "VNY01"}
   ],
   "Personalised products": [
     {"name": "50 UV-DTF name stickers", "unit": "item", "price": 99},
     {"name": "100 UV-DTF name stickers", "unit": "item", "price": 169},
     {"name": "120 UV-DTF name stickers", "unit": "item", "price": 199},
-    {"name": "50 clothing name tags", "unit": "item", "price": 99},
-    {"name": "100 clothing name tags", "unit": "item", "price": 169},
-    {"name": "120 clothing name tags", "unit": "item", "price": 189},
+    {"name": "50 DTF clothing name tags", "unit": "item", "price": 99},
+    {"name": "100 DTF clothing name tags", "unit": "item", "price": 169},
+    {"name": "120 DTF clothing name tags", "unit": "item", "price": 189},
     {"name": "2L personalised tub – lid only", "unit": "item", "price": 79},
-    {"name": "2L personalised tub – full branding", "unit": "item", "price": 119},
+    {"name": "2L personalised tub – lid and sides", "unit": "item", "price": 119},
     {"name": "Personalised mug", "unit": "item", "price": 129, "code": "GFT05"},
     {"name": "Personalised tumbler", "unit": "item", "price": 299, "code": "GFT12"},
     {"name": "Personalised lunchbox", "unit": "item", "price": 179, "code": "GFT10"},
-    {"name": "Lunchbox with bottle", "unit": "item", "price": 249, "code": "GFT11"}
+    {"name": "Lunchbox with water bottle", "unit": "item", "price": 249, "code": "GFT11"}
   ],
   "Business printing": [
     {"name": "300 business cards, single-sided", "unit": "item", "price": 599, "code": "BC01"},
@@ -63,15 +62,15 @@
     {"name": "Basic graphic design", "unit": "design", "price": 100, "was": "Graphic design", "minimum": 1}
   ],
   "Custom quotes": [
-    {"name": "Sublimation printing", "unit": "job", "price": null},
     {"name": "T-shirt and cap branding", "unit": "job", "price": null},
+    {"name": "Sublimation printing", "unit": "job", "price": null},
     {"name": "Embroidery", "unit": "job", "price": null},
-    {"name": "Signboards and posters", "unit": "job", "price": null},
+    {"name": "Flyers and posters", "unit": "job", "price": null},
+    {"name": "Signage", "unit": "job", "price": null},
     {"name": "Wallpaper printing", "unit": "job", "price": null},
     {"name": "Furniture wrapping", "unit": "job", "price": null},
     {"name": "Vehicle branding and wrapping", "unit": "job", "price": null},
-    {"name": "Gazebos and flags", "unit": "job", "price": null},
-    {"name": "Large-format printing", "unit": "job", "price": null},
-    {"name": "Other service", "unit": "job", "price": null, "was": "Other service"}
+    {"name": "Gazebos and promotional flags", "unit": "job", "price": null},
+    {"name": "Other service", "unit": "job", "price": null}
   ]
 }

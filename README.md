@@ -36,11 +36,11 @@ To update: replace the files (keep `.env`), then `docker compose up -d --build`.
 - "From" prices (binding, basic design, X-frame banner) are minimums. A cashier can charge more, but less needs approval. "Custom quotes" have no price, so a cashier needs approval for each one.
 - A3 black and white printing still needs a price. Products without a price cannot be sold.
 - Do not put this system at shop.turningpointgrp.co.za: your online shop already runs there.
-- The two HP machines (E72535 and M631) are already registered, with one counter for each row staff read on the Usage Page: Print A4, Print A3, Copy A4, Copy A3 and Scans sent (Send). They print black only, so register your colour, DTF and other machines yourself.
+- All seven machines are registered. The two HP LaserJets have one counter for each row staff read on the Usage Page. The colour inkjet has one total, and the four AM.CO.ZA machines (DTF, UV-DTF, eco-solvent, sublimation) use metres printed. **Check in the shop where each of these five shows a running total.** If one cannot show it, the owner can switch that counter off under Machines, but then its prints are not checked.
 - Add each machine's serial number under Machines. This repository is public, so they are not stored here.
 - "Scans sent" counts every page sent from the scanner, including your own. Log internal scans, or switch that counter off.
-- Colour, DTF, UV-DTF and vinyl products are not linked to a machine yet, so their prints are not reconciled. Prints made as part of a CV or typing job must be logged under Print log.
-- Register every other machine with its counters, then link each product to the machine that prints it (Products, open a product, "Printed on"). Some machines count an A3 page as 2. The HP rows count it as 1.
+- DTF and UV-DTF sheets count as a share of the roll by area, for example 0.215 m for an A3. Gaps between prints use extra film, so set a tolerance once you know what is normal. Pocket prints, name stickers and tags, tubs, colour A3 and custom quotes are not linked to a machine: log their metres or pages under Print log. The same goes for prints made as part of a CV or typing job.
+- Link each product to the machine that prints it (Products, open a product, "Printed on"). Some machines count an A3 page as 2. The HP rows count it as 1.
 - Machines without a counter, such as DTF printers, usually show metres in the RIP software. Use that running total.
 - All tolerances and discount limits start at 0, so every difference is flagged and every discount needs approval. Relax them once you know what is normal.
 - Print the customer notice (Settings) for the counter, and the staff guide (`/guide.html`).
